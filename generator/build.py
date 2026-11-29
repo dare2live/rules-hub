@@ -69,6 +69,7 @@ DATA_MAX_AGE = int(CFG_DATA["max_age_days"]) * 86400
 
 # 国内解析器：直连域名的 DNS 一律指向它
 QX_DOMESTIC_DNS = str(CFG_QX["domestic_dns"])
+QX_DOMESTIC_DOH = [str(u).strip() for u in (CFG_QX.get("domestic_doh") or []) if str(u).strip()]
 
 # build_rewrites() 推导出的 MITM 主机清单，供 build_qx / generate_personal_qx_config 复用
 QX_MITM_STATE = {"hosts": []}
@@ -886,10 +887,16 @@ def build_qx_dns_lines():
         "no-system",
         f"server={QX_DOMESTIC_DNS}",
         "server=119.29.29.29",
+    ]
+    if QX_DOMESTIC_DOH:
+        lines.append("# 国内加密 DoH（并发查询，上方 server 作为 bootstrap 解析 DoH 域名；境外域名交节点远端解析）")
+        lines.append(f"doh-server={', '.join(QX_DOMESTIC_DOH)}")
+        return lines
+    lines.extend([
         "# 境外域名不在这里解析：交给代理服务器远端解析，本地不查，天然无泄露",
         "# .cn 由 CNNIC 管理，不存在污染问题，整段走国内",
         f"server=/*.cn/{QX_DOMESTIC_DNS}",
-    ]
+    ])
     suffix, exact = [], []
     for rel in ("rules/unbreak.txt", "rules/direct.txt"):
         fpath = BASE_DIR / rel
@@ -965,13 +972,12 @@ def build_qx(config, rule_data, produced=None):
     qx.append("excluded_routes=192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, 127.0.0.0/8")
     qx.append("udp_whitelist=1-442, 444-65535")
     qx.append("udp_drop_list=443")
+    qx.append("dns_exclusion_list=*.10099.com.cn, *.cmpassport.com, *.jegotrip.com.cn, *.icitymobile.mobi, id6.me, *.pingan.com.cn, *.apple.com, *.icloud.com, *.icloud-content.com, *.mzstatic.com, *.cdn-apple.com, *.aaplimg.com, *.appstore.com, *.apple-cloudkit.com, *.apple-dns.net")
     qx.append("server_check_url=http://connectivitycheck.gstatic.com/generate_204")
     qx.append("server_check_timeout=5000")
     qx.append("")
     qx.append("[dns]")
     qx.extend(build_qx_dns_lines())
-    qx.append("server=/*.icloud.com/119.29.29.29")
-    qx.append("server=/*.icloud.com.cn/119.29.29.29")
     qx.append("")
     qx.append("[policy]")
     qx.append("# 策略组由 config.yaml 自动派生；无节点时全部回落到内置 proxy，保证可导入")
@@ -1616,7 +1622,7 @@ def build_qx_dns_block(dns_block):
         s = line.strip()
         if not s or s.startswith("#"):
             continue
-        if s.startswith("server=") or s in ("no-ipv6", "no-system"):
+        if s.startswith(("server=", "doh-server=")) or s in ("no-ipv6", "no-system"):
             continue
         keep.append(s)
     if keep:
@@ -1975,7 +1981,9 @@ def _build_shadowrocket_conf(config, rule_data, personal=False):
         "*.msftncsi.com, *.msftconnecttest.com, *.srv.nintendo.net, *.stun.playstation.net, "
         "xbox.*.microsoft.com, *.xboxlive.com, *.battlenet.com.cn, *.battlenet.com, "
         "*.blzstatic.cn, *.battle.net, *.turn.twilio.com, *.stun.twilio.com, "
-        "stun.syncthing.net, stun.*"
+        "stun.syncthing.net, stun.*, "
+        "*.apple.com, *.icloud.com, *.icloud-content.com, *.mzstatic.com, "
+        "*.cdn-apple.com, *.aaplimg.com, *.appstore.com, *.apple-cloudkit.com, *.apple-dns.net"
     )
     if personal:
         always_real_ip += ", cctv.lifehackers.cc"
@@ -2260,6 +2268,15 @@ def _clash_core_header_lines():
         "'localhost.ptlogin2.qq.com'",
         "'captive.apple.com'",
         "'+.push.apple.com'",
+        "'+.apple.com'",
+        "'+.icloud.com'",
+        "'+.icloud-content.com'",
+        "'+.mzstatic.com'",
+        "'+.cdn-apple.com'",
+        "'+.aaplimg.com'",
+        "'+.appstore.com'",
+        "'+.apple-cloudkit.com'",
+        "'+.apple-dns.net'",
         "'cctv.lifehackers.cc'",
         "'+.msftconnecttest.com'",
         "'+.msftncsi.com'",

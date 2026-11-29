@@ -8,6 +8,13 @@ DOMAIN,analytics.slashdotmedia.com
 DOMAIN,app.appsflyer.com
 DOMAIN-SUFFIX,apple.com
 DOMAIN-SUFFIX,icloud.com
+DOMAIN-SUFFIX,icloud-content.com
+DOMAIN-SUFFIX,mzstatic.com
+DOMAIN-SUFFIX,cdn-apple.com
+DOMAIN-SUFFIX,aaplimg.com
+DOMAIN-SUFFIX,appstore.com
+DOMAIN-SUFFIX,apple-cloudkit.com
+DOMAIN-SUFFIX,apple-dns.net
 DOMAIN-SUFFIX,crashlytics.com
 
 # 企业微信 / 微信 / 腾讯位置服务 / 高德定位 SDK（内联最高优先级直连，防止任何前置广告或代理规则拦截打卡定位）

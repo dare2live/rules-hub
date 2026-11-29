@@ -59,7 +59,7 @@ general:
     note: |
       比模板更全：模板只写了 127.0.0.1 单个地址，漏了整个回环段和 IPv6 本地段。
   - key: always-real-ip
-    value: '*.msftncsi.com, *.msftconnecttest.com, *.srv.nintendo.net, *.stun.playstation.net, xbox.*.microsoft.com, *.xboxlive.com, *.battlenet.com.cn, *.battlenet.com, *.blzstatic.cn, *.battle.net, *.turn.twilio.com, *.stun.twilio.com, stun.syncthing.net, stun.*'
+    value: '*.msftncsi.com, *.msftconnecttest.com, *.srv.nintendo.net, *.stun.playstation.net, xbox.*.microsoft.com, *.xboxlive.com, *.battlenet.com.cn, *.battlenet.com, *.blzstatic.cn, *.battle.net, *.turn.twilio.com, *.stun.twilio.com, stun.syncthing.net, stun.*, *.apple.com, *.icloud.com, *.icloud-content.com, *.mzstatic.com, *.cdn-apple.com, *.aaplimg.com, *.appstore.com, *.apple-cloudkit.com, *.apple-dns.net'
     note: |
       STUN / 游戏主机需要真实 IP，fake-IP 会让它们连不上。
   - key: geoip-maxmind-url
