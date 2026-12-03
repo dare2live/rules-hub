@@ -98,7 +98,8 @@ domestic_doh:
 # 本地内置图标覆盖（优先于上方 icons，由 build_qx_assets 直接自托管到 dist/qx/scripts/）
 local_icons:
   Claude: local:assets/icons/claude.png
-  GoogleAI: local:assets/icons/gemini.png
-  WorkBuddy: local:assets/icons/tencent.png
-  WorkBuddy AI: local:assets/icons/copilot.png
+  GoogleAI: local:assets/icons/antigravity.png
+  OpenAI: local:assets/icons/chatgpt.png
+  WorkBuddy: local:assets/icons/workbuddy.png
+  WorkBuddy AI: local:assets/icons/workbuddy.png
   BBC: local:assets/icons/bbc.png
