@@ -1224,8 +1224,8 @@ def apply_projectclash_script_patch(content, rw_id):
     重新放行（幂等：已加过不会重复加）。
 
     注意：绝不能往 QX 重写文件（bdyybata1.js / all.conf）里写 `, timeout=30` ——
-    QX 的 [rewrite_local] 不识别脚本行尾参数，会把末尾逗号拼进脚本 URL 导致 404；
-    `timeout=30` 仅在生成 dist/clash/module.conf 时追加。
+    QX 与 Clash 的 QX 兼容层都不识别脚本行尾参数，会把末尾逗号拼进脚本 URL
+    导致 404（实测）。超时只由原生 [Script] 模块的 timeout= 参数表达。
     """
     if rw_id != "bodian_music":
         return content
@@ -1282,6 +1282,143 @@ def build_projectclash_bodian_module(base_url, out_dir):
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "bodian-projectclash.conf").write_text(text, encoding="utf-8")
+
+
+def build_projectclash_full_module(base_url, out_dir, module_text):
+    """把 QX 格式 module.conf 全量转译为 ProjectClash 原生语法模块。
+
+    官方语法见 https://clash.md/zh/guide/modules 。为什么需要它：
+
+    1. QX 兼容层每次只扫描前 32 条脚本（历史 scriptDownloadsPerScan），
+       排在第 33 条之后的 VIP 解锁脚本不会被下载运行；原生 [Script]
+       官方明确「不限制脚本的大小或数量」。
+    2. QX 专有 reject-200 / reject-dict / reject-img 在兼容层没有等价语义，
+       去广告规则容易整批进「已跳过」；原生 [Map Local] / [URL Rewrite]
+       可以精确表达空 200、空 JSON、拒绝连接。
+    3. 所有脚本地址都是绝对 URL、无行尾参数，不会重演波点脚本 404。
+
+    注意：本模块已包含波点与全部重写，与 module.conf /
+    bodian-projectclash.conf 三选一，不要同时开启，否则同一请求被重复改写。
+    """
+    sections = {}
+    cur = None
+    for line in module_text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = s[1:-1].lower()
+            sections.setdefault(cur, [])
+        elif cur is not None:
+            sections[cur].append(line)
+
+    def active(name):
+        return [l for l in sections.get(name, [])
+                if l.strip() and not l.lstrip().startswith("#")]
+
+    scripts, url_rewrites, map_locals, body_rewrites, rules = [], [], [], [], []
+    skipped = []
+
+    for i, line in enumerate(active("rewrite_local"), 1):
+        pattern, sep, rest = line.partition(" url ")
+        if not sep:
+            skipped.append((i, "缺 url 分隔符", line))
+            continue
+        rtype, _, target = rest.partition(" ")
+        target = target.strip()
+
+        if rtype == "reject":
+            url_rewrites.append(f"{pattern} - reject")
+        elif rtype in ("reject-200", "reject-img"):
+            map_locals.append(f'{pattern} data-type=text data="" status-code=200')
+        elif rtype == "reject-dict":
+            map_locals.append(
+                f'{pattern} data-type=text data="{{}}" status-code=200 '
+                'header="Content-Type:application/json"'
+            )
+        elif rtype == "302":
+            url_rewrites.append(f"{pattern} {target} 302")
+        elif rtype in ("response-body", "request-body"):
+            sepword = f" {rtype} "
+            parts = target.split(sepword)
+            kind = "http-response" if rtype == "response-body" else "http-request"
+            if len(parts) < 2 or " " in parts[-1]:
+                skipped.append((i, "正文替换含空格，原生 [Body Rewrite] 无法表达", line))
+                continue
+            find = parts[0].replace(" ", r"\s")
+            repl = sepword.join(parts[1:])
+            body_rewrites.append(f"{kind} {pattern} {find} {repl}")
+        elif rtype == "jsonjq-response-body":
+            body_rewrites.append(f"http-response-jq {pattern} {target}")
+        elif rtype in ("script-response-body", "script-request-header",
+                       "script-response-header"):
+            if not target.startswith(("http://", "https://")):
+                skipped.append((i, "脚本地址不是绝对 URL", line))
+                continue
+            # [Script] 的参数以逗号分隔；正则里的 {m,n} 量词含逗号，
+            # 替换会破坏量词语义，这类行留给 QX 格式模块兜底。
+            if "," in pattern:
+                skipped.append((i, "正则含逗号（量词），原生 [Script] 无法表达", line))
+                continue
+            if rtype == "script-response-body":
+                stype, needs_body = "http-response", True
+            elif rtype == "script-response-header":
+                stype, needs_body = "http-response", False
+            else:
+                stype, needs_body = "http-request", False
+            args = f"type={stype}, pattern={pattern}"
+            if needs_body:
+                args += ", requires-body=true"
+            args += f", timeout=30, script-path={target}"
+            scripts.append(f"R{i:03d} = {args}")
+        else:
+            skipped.append((i, f"未知重写类型 {rtype}", line))
+
+    for line in active("filter_local"):
+        parts = [p.strip() for p in line.strip().split(",")]
+        if len(parts) < 3:
+            continue
+        kind, host, policy = parts[0], parts[1], parts[2].upper()
+        ct = {"host": "DOMAIN", "host-suffix": "DOMAIN-SUFFIX",
+              "host-keyword": "DOMAIN-KEYWORD"}.get(kind)
+        if not ct or not host:
+            continue
+        rules.append(
+            f"{ct},{host},{policy if policy in ('DIRECT', 'REJECT') else 'REJECT'}"
+        )
+
+    hosts = ""
+    for line in active("mitm"):
+        head, eq, val = line.partition("=")
+        if eq and head.strip().lower() == "hostname":
+            hosts = re.sub(r"^%APPEND%\s*", "", val.strip())
+            break
+
+    blocks = [
+        "#!name=Rules Hub · 全量重写（ProjectClash 原生）",
+        "#!desc=脚本 / 去广告 / VIP 解锁全量转译，绕开 QX 兼容层 32 条脚本上限与 reject 变体缺失",
+        f"#!homepage={base_url}/",
+        "",
+        "# 由 generator/build.py 自动转译自 dist/clash/module.conf，请勿手改。",
+        f"# 脚本 {len(scripts)} / URL 重写 {len(url_rewrites)} / 本地映射 {len(map_locals)} "
+        f"/ 正文重写 {len(body_rewrites)} / 规则 {len(rules)}；未转译 {len(skipped)} 条见文末。",
+        "# 与 module.conf、bodian-projectclash.conf 三选一，不要同时开启。",
+        "",
+    ]
+    for title, rows in (("[Script]", scripts), ("[URL Rewrite]", url_rewrites),
+                        ("[Map Local]", map_locals), ("[Body Rewrite]", body_rewrites),
+                        ("[Rule]", rules)):
+        if rows:
+            blocks += [title] + rows + [""]
+    blocks += ["[MITM]", f"hostname = %APPEND% {hosts}", ""]
+    if skipped:
+        blocks.append("# 未转译行（继续由 QX 格式 module.conf 兜底）：")
+        blocks += [f"#   [{i}] {reason}: {line[:110]}" for i, reason, line in skipped]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "full-projectclash.conf").write_text(
+        "\n".join(blocks) + "\n", encoding="utf-8"
+    )
+    return {"scripts": len(scripts), "url_rewrites": len(url_rewrites),
+            "map_locals": len(map_locals), "body_rewrites": len(body_rewrites),
+            "rules": len(rules), "skipped": len(skipped)}
 
 
 def build_rewrites(config):
@@ -1581,6 +1718,12 @@ def build_rewrites(config):
     with open(CLASH_DIST / "module.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
     build_projectclash_bodian_module(base_url, CLASH_DIST)
+    stats = build_projectclash_full_module(base_url, CLASH_DIST, aio_text)
+    print(
+        f"   🧩 [Clash 原生全量模块] 脚本 {stats['scripts']} / URL 重写 {stats['url_rewrites']} "
+        f"/ 本地映射 {stats['map_locals']} / 正文重写 {stats['body_rewrites']} "
+        f"/ 规则 {stats['rules']} / 未转译 {stats['skipped']}"
+    )
     return produced
 
 

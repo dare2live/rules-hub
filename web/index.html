@@ -402,13 +402,19 @@
             <span class="card-icon">🐱</span>
             <div class="card-title">Clash / mihomo (Apple 全平台)</div>
           </div>
-          <p class="card-desc">rule-provider 远程规则集，适配 ProjectClash/Clash-Client（iOS / iPadOS / macOS / tvOS）。与 Surge、QX 同源同序。<br><span style="color: var(--warning);">这份是占位节点模板，日常请用上面的私有订阅。</span><br><span style="color: var(--warning);">重写 / VIP 解锁是独立的「模块」，必须单独在 App 的「配置中心 → 模块」里添加，不会随 clash.yaml 导入。</span></p>
+          <p class="card-desc">rule-provider 远程规则集，适配 ProjectClash/Clash-Client（iOS / iPadOS / macOS / tvOS）。与 Surge、QX 同源同序。<br><span style="color: var(--warning);">这份是占位节点模板，日常请用上面的私有订阅。</span><br><span style="color: var(--warning);">重写 / VIP 解锁是独立的「模块」，必须单独在 App 的「配置中心 → 模块」里添加，不会随 clash.yaml 导入。</span><br><span style="color: var(--success);">推荐「全量原生模块」一份即可；三份模块三选一，不要同时开启（同一请求会被重复改写）。</span></p>
         </div>
         <button class="copy-btn" onclick="copyLink('{{base_url}}/clash/config.example.yaml')">
           📋 复制 Clash 规则模板（不含节点）
         </button>
-        <button class="copy-btn" style="background: rgba(167, 139, 250, 0.15); border-color: var(--purple); color: var(--purple);" onclick="copyLink('{{base_url}}/clash/bodian-projectclash.conf')">
-          📋 复制波点音乐原生模块链接
+        <button class="copy-btn" style="background: rgba(167, 139, 250, 0.15); border-color: var(--purple); color: var(--purple);" onclick="copyLink('{{base_url}}/clash/full-projectclash.conf')">
+          🧩 复制全量原生模块（去广告 + 全部 VIP 解锁）
+        </button>
+        <button class="copy-btn" onclick="copyLink('{{base_url}}/clash/module.conf')">
+          📋 复制 QX 格式全量模块（兼容层兜底）
+        </button>
+        <button class="copy-btn" onclick="copyLink('{{base_url}}/clash/bodian-projectclash.conf')">
+          📋 复制波点单条模块（最小验证）
         </button>
       </div>
 
