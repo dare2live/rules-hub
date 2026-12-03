@@ -724,7 +724,7 @@ QX_NAME_MAP = dict(CFG_QX["name_map"])
 QX_ICONS = dict(CFG_QX["icons"])
 
 
-def build_qx_policy_block(config, node_tags):
+def build_qx_policy_block(config, node_tags, extra_resource_tags=None):
     """从 config.yaml 派生 QX 策略组，自动剔除当前不存在的节点，避免导入时报引用错误。
 
     2026-11-14 策略组统一规范：
@@ -788,7 +788,11 @@ def build_qx_policy_block(config, node_tags):
         if not members:
             members = ["proxy", "direct"]
         icon = QX_ICONS.get(name)
-        lines.append(f"static={name}, {', '.join(members)}" + (f", img-url={icon}" if icon else ""))
+        extra_part = ""
+        if extra_resource_tags:
+            regex = "|".join(re.escape(t) for t in extra_resource_tags)
+            extra_part = f", resource-tag-regex=^({regex})$"
+        lines.append(f"static={name}, {', '.join(members)}{extra_part}" + (f", img-url={icon}" if icon else ""))
 
     tail = []
     for t in ["proxy", "全球加速", "direct"] + list(node_tags):
@@ -1726,9 +1730,24 @@ def generate_personal_qx_config(config, produced=None):
     p.append(build_qx_dns_block(dns_block))
     p.append("")
 
+    # 把 [server_remote] 里已启用的第三方订阅 tag（如 Kitty Network）注入策略组的 resource-tag-regex，
+    # 让 BBC / 全球加速 / 国际媒体等策略组可直接选用订阅内的全部节点（例如英国节点）。
+    remote_extra_tags = []
+    for _line in server_remote_block.splitlines():
+        _s = _line.strip()
+        if not _s or _s.startswith(("#", ";")):
+            continue
+        if re.search(r"enabled\s*=\s*false", _s, re.I):
+            continue
+        _m = re.search(r"(?:^|,)\s*tag\s*=\s*([^,]+)", _s)
+        if _m:
+            _t = _m.group(1).strip()
+            if _t and _t != "Rules-hub" and _t not in remote_extra_tags:
+                remote_extra_tags.append(_t)
+
     p.append("[policy]")
     p.append("# 由 config.yaml 自动派生：只引用真实存在的节点，导入不会报引用错误")
-    p.extend(build_qx_policy_block(config, node_tags))
+    p.extend(build_qx_policy_block(config, node_tags, extra_resource_tags=remote_extra_tags))
     p.append("")
 
     p.append("[server_local]")
@@ -1832,7 +1851,7 @@ def build_router(config, rule_data):
     #    WorkBuddy 是国内版（直连），只有 WorkBuddy AI（海外版）才该进黑名单。
     proxy_lines = []
     for r in config.get("rule_sources", []):
-        if r.get("target") in ("Claude", "GoogleAI", "WorkBuddy AI", "OpenAI", "Media", "Proxy"):
+        if r.get("target") in ("Claude", "GoogleAI", "WorkBuddy AI", "OpenAI", "Media", "BBC", "Proxy"):
             rel_path = r.get("file")
             if rel_path and rel_path in rule_data:
                 proxy_lines.extend(rule_data[rel_path])
@@ -1939,6 +1958,7 @@ SR_NAME_MAP = {
 SR_POLICY_ORDER = [
     "Proxy",
     "Media",
+    "BBC",
     "Claude",
     "GoogleAI",
     "OpenAI",

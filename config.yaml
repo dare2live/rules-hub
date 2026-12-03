@@ -140,6 +140,24 @@ policies:
       - "Proxy"
       - "DIRECT"
 
+  - name: "BBC"
+    type: "select"
+    desc: "BBC / BBC iPlayer 专属通道（支持自建节点与外部英国节点切换）"
+    qx_default: "proxy"
+    default_select: "Proxy"
+    proxies:
+      - "Proxy"
+      - "Lightsail Singapore HY2"
+      - "Lightsail Singapore"
+      - "Oracle San Jose HY2"
+      - "Oracle San Jose"
+      - "Google Oregon HY2"
+      - "Google Oregon"
+      - "🇸🇬 新加坡自动备用"
+      - "🇺🇸 圣何塞自动备用"
+      - "🇺🇸 美国自动优选"
+      - "DIRECT"
+
   - name: "REJECT"
     type: "reject"
     desc: "广告与隐私追踪拦截"
@@ -267,6 +285,13 @@ rule_sources:
     target: "DIRECT"
     file: "rules/direct.txt"
     desc: "个人专属项目直连、微信、企业微信、国内银行"
+
+  - id: "bbc"
+    target: "BBC"
+    file: "rules/bbc.txt"
+    desc: "BBC / BBC iPlayer 全生态"
+    upstream_urls:
+      - "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/BBC/BBC.list"
 
   - id: "media"
     target: "Media"

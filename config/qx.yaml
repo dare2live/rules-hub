@@ -48,6 +48,7 @@ icons:
 policy_order:
   - Proxy
   - Media
+  - BBC
   - Claude
   - GoogleAI
   - OpenAI
@@ -62,6 +63,7 @@ tag_map:
   workbuddy: WorkBuddy AI
   claude: Claude
   google_ai: GoogleAI
+  bbc: BBC
   media: 国际媒体
   openai: OpenAI
   tiktok: TikTok
