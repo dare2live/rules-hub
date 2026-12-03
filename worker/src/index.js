@@ -25,8 +25,7 @@ const FILES = {
   "sr.conf": { key: "shadowrocket", type: "text/plain; charset=utf-8", label: "Shadowrocket 完整配置" },
   "surge.conf": { key: "surge", type: "text/plain; charset=utf-8", label: "Surge 完整配置" },
   "nodes.yaml": { key: "nodes-clash", type: "text/yaml; charset=utf-8", label: "节点订阅 · Clash provider" },
-  "nodes.txt": { key: "nodes-qx", type: "text/plain; charset=utf-8", label: "节点订阅 · 通用 base64" },
-  "nodes-sr.txt": { key: "nodes-sr", type: "text/plain; charset=utf-8", label: "节点订阅 · Shadowrocket 全协议 (HY2+SS)" },
+  "nodes.txt": { key: "nodes-qx", type: "text/plain; charset=utf-8", label: "节点订阅 · 全协议 base64 (HY2+SS)" },
 };
 
 const NO_STORE = {

@@ -1681,12 +1681,11 @@ def generate_personal_qx_config(config, produced=None):
             if tag and tag not in node_tags:
                 node_tags.append(tag)
 
-    # 节点改成订阅后，server_local 里没有 tag 了：把私有订阅的节点名并入 node_tags，
+    # 节点改成订阅后，server_local 里没有 tag 了：把私有订阅的全部节点名（含 HY2）并入 node_tags，
     # 否则策略组会把所有节点成员过滤掉（Claude 组塌缩成 proxy/direct，默认落进 Proxy 组）。
-    # hysteria2 不在 QX 订阅列表里，必须剔除，否则 QX 导入时报 unknown policy。
     try:
         for _n in parse_nodes_for_clash():
-            if _n.get("type") != "hysteria2" and _n.get("name") and _n["name"] not in node_tags:
+            if _n.get("name") and _n["name"] not in node_tags:
                 node_tags.append(_n["name"])
     except Exception:
         pass
@@ -1969,7 +1968,7 @@ def _build_shadowrocket_conf(config, rule_data, personal=False):
         lines.append("# ===== Rules Hub — Shadowrocket 个人完整配置（含私有直连，请勿提交到仓库）=====")
         lines.append(f"# 生成时间: {gen_time} (北京时间)")
         lines.append(f"# 规则远程托管: {base_url}/shadowrocket/ （每日自动更新）")
-        lines.append("# 请在首页订阅全协议节点 (nodes-sr.txt)，并将全局路由设为「配置」。")
+        lines.append("# 请在首页订阅全协议节点 (nodes.txt)，并将全局路由设为「配置」。")
     else:
         lines.append("# ===== Rules Hub Managed Profile for Shadowrocket =====")
         lines.append(f"# Author: {config['meta']['author']}")
@@ -2584,6 +2583,17 @@ def parse_nodes_for_clash():
                     node["skip-cert-verify"] = True
                 add(node)
 
+    # 1.5. 若本机 Surge Proxy.dconf 不可访问（例如沙箱环境），兜底读取已有的 .private/nodes.yaml（保留 HY2 等全协议节点）
+    if not surge_proxy.exists():
+        priv_nodes_yaml = BASE_DIR / ".private" / "nodes.yaml"
+        if priv_nodes_yaml.exists():
+            try:
+                for p in (_load_yaml(priv_nodes_yaml).get("proxies") or []):
+                    if isinstance(p, dict) and p.get("name") and p.get("type"):
+                        add(dict(p))
+            except Exception:
+                pass
+
     # 2. QX 的 [server_local]（仓库内，CI 里也能用；同名节点让位给 Surge 的定义）
     src = BASE_DIR / "user_qx_input.txt"
     if src.exists():
@@ -2893,18 +2903,13 @@ def build_private_node_subs():
             lines.append("    skip-cert-verify: true")
     (PRIVATE_DIR / "nodes.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # 2) 通用分享链接（base64 包裹），QX / Surge / Shadowrocket / v2rayN 都能吃
-    uris = [u for u in (_node_to_uri(n) for n in nodes if n["type"] != "hysteria2") if u]  # QX 列表剔除 hysteria2（老版本 QX 不支持）
+    # 2) 全协议通用分享链接（base64 包裹，HY2 排在 SS 之前），QX / Shadowrocket / Surge / v2rayN 通用
+    ordered_nodes = sorted(nodes, key=lambda n: 0 if n.get("type") == "hysteria2" else 1)
+    uris = [u for u in (_node_to_uri(n) for n in ordered_nodes) if u]
     blob = base64.b64encode("\n".join(uris).encode()).decode()
     (PRIVATE_DIR / "nodes.txt").write_text(blob + "\n", encoding="utf-8")
 
-    # 3) Shadowrocket 全协议节点订阅（HY2 排在 SS 之前，使 fallback 组默认优先走 HY2）
-    sr_nodes = sorted(nodes, key=lambda n: 0 if n.get("type") == "hysteria2" else 1)
-    sr_uris = [u for u in (_node_to_uri(n) for n in sr_nodes) if u]
-    sr_blob = base64.b64encode("\n".join(sr_uris).encode()).decode()
-    (PRIVATE_DIR / "nodes-sr.txt").write_text(sr_blob + "\n", encoding="utf-8")
-
-    print(f"   🔒 [私有] 节点订阅已生成: .private/nodes.yaml + nodes.txt（{len(uris)} 个）+ nodes-sr.txt（{len(sr_uris)} 个）")
+    print(f"   🔒 [私有] 节点订阅已生成: .private/nodes.yaml + nodes.txt（{len(uris)} 个）")
 
 
 def private_base_url():
