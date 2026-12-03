@@ -94,3 +94,11 @@ domestic_dns: 223.5.5.5
 domestic_doh:
   - https://dns.alidns.com/dns-query
   - https://doh.pub/dns-query
+
+# 本地内置图标覆盖（优先于上方 icons，由 build_qx_assets 直接自托管到 dist/qx/scripts/）
+local_icons:
+  Claude: local:assets/icons/claude.png
+  GoogleAI: local:assets/icons/gemini.png
+  WorkBuddy: local:assets/icons/tencent.png
+  WorkBuddy AI: local:assets/icons/copilot.png
+  BBC: local:assets/icons/bbc.png

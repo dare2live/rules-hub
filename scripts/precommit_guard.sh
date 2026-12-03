@@ -27,7 +27,7 @@ root, mode = sys.argv[1], sys.argv[2]
 cfg = os.path.join(root, "config", "privacy_patterns.txt")
 
 def sh(cmd):
-    r = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, errors="ignore")
     return r.returncode, r.stdout
 
 def load():

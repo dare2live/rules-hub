@@ -1125,6 +1125,9 @@ def build_qx_assets(config):
     —— 那比直接用上游链接还糟。列在 config 里，本地和 CI 产物必然一致。
     """
     base_url = config["meta"]["base_url"]
+    if CFG_QX.get("local_icons"):
+        CFG_QX.setdefault("icons", {}).update(CFG_QX["local_icons"])
+        QX_ICONS.update(CFG_QX["local_icons"])
     urls = [v for v in (CFG_QX.get("icons") or {}).values() if v]
     urls += [v for v in (CFG_QX.get("assets") or {}).values() if v]
 
@@ -1135,8 +1138,18 @@ def build_qx_assets(config):
     for url in urls:
         if url in QX_ASSET_URLS:
             continue
-        is_bin = url.split("?")[0].lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".webp"))
         name = _script_mirror_name(url)
+        if url.startswith("local:"):
+            local_p = BASE_DIR / url[len("local:"):]
+            if not local_p.exists():
+                failed += 1
+                print(f"   \u26a0\ufe0f  [Assets] 本地资源不存在: {local_p}")
+                continue
+            (dest_dir / name).write_bytes(local_p.read_bytes())
+            QX_ASSET_URLS[url] = f"{base_url}/qx/scripts/{name}"
+            ok += 1
+            continue
+        is_bin = url.split("?")[0].lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".webp"))
         cache = SCRIPT_CACHE_DIR / name
         payload = b""
         if cache.exists() and time.time() - os.path.getmtime(cache) < 30 * 86400:
