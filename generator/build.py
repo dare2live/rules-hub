@@ -737,7 +737,14 @@ def build_qx_policy_block(config, node_tags, extra_resource_tags=None):
     order = list(CFG_QX["policy_order"])
     names = {k: QX_NAME_MAP.get(k, k) for k in policies}
     node_set = set(node_tags)
+    extra_tags = list(extra_resource_tags or [])
     lines = []
+
+    # 第三方远程订阅（如 Kitty Network）单独成正则策略组并排在最前面，
+    # 避免在业务策略组上混写显式节点与 resource-tag-regex（QX 中混写会导致策略组灰显且 img-url 不生效）。
+    for rtag in extra_tags:
+        r_icon = QX_ICONS.get(rtag) or QX_ICONS.get("全球加速")
+        lines.append(f"static={rtag}, resource-tag-regex=^{rtag}$" + (f", img-url={r_icon}" if r_icon else ""))
 
     for key in order:
         p = policies.get(key)
@@ -765,7 +772,10 @@ def build_qx_policy_block(config, node_tags, extra_resource_tags=None):
                 continue
             if mm not in members:
                 members.append(mm)
-        # 确保每个策略组都具备 proxy（跟随顶部主 Proxy）、direct 以及全部可用节点
+        # 确保每个策略组都具备 proxy（跟随顶部主 Proxy）、第三方订阅组、direct 以及全部可用节点
+        for rtag in extra_tags:
+            if rtag not in members:
+                members.append(rtag)
         for n_tag in node_tags:
             if n_tag not in members:
                 members.append(n_tag)
@@ -788,11 +798,7 @@ def build_qx_policy_block(config, node_tags, extra_resource_tags=None):
         if not members:
             members = ["proxy", "direct"]
         icon = QX_ICONS.get(name)
-        extra_part = ""
-        if extra_resource_tags:
-            regex = "|".join(re.escape(t) for t in extra_resource_tags)
-            extra_part = f", resource-tag-regex=^({regex})$"
-        lines.append(f"static={name}, {', '.join(members)}{extra_part}" + (f", img-url={icon}" if icon else ""))
+        lines.append(f"static={name}, {', '.join(members)}" + (f", img-url={icon}" if icon else ""))
 
     tail = []
     for t in ["proxy", "全球加速", "direct"] + list(node_tags):
@@ -1138,17 +1144,19 @@ def build_qx_assets(config):
     for url in urls:
         if url in QX_ASSET_URLS:
             continue
-        name = _script_mirror_name(url)
         if url.startswith("local:"):
             local_p = BASE_DIR / url[len("local:"):]
             if not local_p.exists():
                 failed += 1
                 print(f"   \u26a0\ufe0f  [Assets] 本地资源不存在: {local_p}")
                 continue
-            (dest_dir / name).write_bytes(local_p.read_bytes())
+            raw_bytes = local_p.read_bytes()
+            name = hashlib.md5(raw_bytes).hexdigest()[:8] + "-" + local_p.name
+            (dest_dir / name).write_bytes(raw_bytes)
             QX_ASSET_URLS[url] = f"{base_url}/qx/scripts/{name}"
             ok += 1
             continue
+        name = _script_mirror_name(url)
         is_bin = url.split("?")[0].lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".webp"))
         cache = SCRIPT_CACHE_DIR / name
         payload = b""
