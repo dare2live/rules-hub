@@ -1236,19 +1236,52 @@ def apply_projectclash_script_patch(content, rw_id):
     return content
 
 
-def apply_projectclash_module_timeout(module_text, base_url):
-    """仅在 ProjectClash 模块（dist/clash/module.conf）为波点脚本追加 timeout=30。
+def build_projectclash_bodian_module(base_url, out_dir):
+    """生成 ProjectClash 原生语法的波点音乐模块（绕开 QX 兼容层）。
 
-    Quantumult X 的 [rewrite_local] 不支持 script 行尾 `, timeout=N` 参数，
-    会把逗号拼进脚本 URL 导致 404；而 ProjectClash 的 ModuleQuantumultXParser
-    支持 `timeout=30`（覆盖默认 10s 超时防止再次隔离）。
+    官方模块语法见 https://clash.md/zh/guide/modules ：
+      [Script] 名称 = type=http-response, pattern=<正则>, requires-body=true,
+               timeout=30, script-path=<http(s) 绝对地址>
+      [MITM]   hostname = %APPEND% <主机名>
+
+    为什么需要它：QX 的 [rewrite_local] 行尾 `, timeout=N` 在 Clash 的
+    ModuleQuantumultXParser 里同样会被拼进脚本 URL（实测 404），而 QX 的
+    all.conf 不带该参数 —— 这正是「QX 能解锁、Clash 不能」的单点差异。
+    原生段落用官方支持的 timeout= 与 requires-body=，没有歧义，也顺带
+    可作为「Clash 脚本引擎 / HTTPS 解密是否就绪」的最小验证模块。
     """
-    target = re.escape(f"url script-response-body {base_url}/qx/rewrites/bdyybata1.js")
-    return re.sub(
-        rf"({target})(?!,\s*timeout=)",
-        r"\1, timeout=30",
-        module_text,
+    script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
+    pattern = (
+        r"^https?:\/\/(?:(?:bd-api|h5app|bodianyin|ab-bodian)\.kuwo\.cn\/"
+        r"(?:api\/(?:ucenter\/users\/(?:pub|login)|play\/(?:music\/v2\/"
+        r"(?:audioUrl|checkRight)|advert\/info)|service\/(?:music\/"
+        r"(?:info|download\/(?:info|config))|home\/module|global\/config\/"
+        r"(?:scene|vipEnter)|banner\/positions|advert\/config)|"
+        r"search\/topic\/word\/list|pay\/(?:vip\/(?:invitation\/"
+        r"(?:assist\/popup|swell)|lowPriceText)|sp\/actVip|audition\/url)|"
+        r"advert\/free\/config|popup\/start\/info|abtest\/ui\/info|rec\/feed)"
+        r"|abtest\/ui\/info)|us\.l\.qq\.com\/exapp|"
+        r"xs\.gdt\.qq\.com\/style_factory\/template_list)"
     )
+    hosts = (
+        "bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn, "
+        "bodianimgcdn.kuwo.cn, h5s.kuwo.cn, *.kuwo.cn, us.l.qq.com, "
+        "xs.gdt.qq.com, ad.tencentmusic.com"
+    )
+    text = (
+        "#!name=Rules Hub · 波点音乐（ProjectClash 原生）\n"
+        "#!desc=官方 [Script] + [MITM] 语法，绕开 QX 兼容层；用于解锁波点音乐并验证 Clash 脚本引擎\n"
+        f"#!homepage={base_url}/\n"
+        "\n"
+        "[Script]\n"
+        f"波点音乐 = type=http-response, pattern={pattern}, requires-body=true, "
+        f"timeout=30, script-path={script_url}\n"
+        "\n"
+        "[MITM]\n"
+        f"hostname = %APPEND% {hosts}\n"
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "bodian-projectclash.conf").write_text(text, encoding="utf-8")
 
 
 def build_rewrites(config):
@@ -1542,8 +1575,12 @@ def build_rewrites(config):
     with open(rw_dist / "all.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
     CLASH_DIST.mkdir(parents=True, exist_ok=True)
+    # 不再给 Clash 模块追加行尾 `, timeout=30`：ModuleQuantumultXParser 与 QX 一样
+    # 会把参数拼进脚本 URL，导致 bdyybata1.js 404（波点音乐解锁静默失效）。
+    # 超时改由原生 [Script] 模块的 timeout= 参数处理（官方支持）。
     with open(CLASH_DIST / "module.conf", "w", encoding="utf-8") as f:
-        f.write(apply_projectclash_module_timeout(aio_text, base_url))
+        f.write(aio_text)
+    build_projectclash_bodian_module(base_url, CLASH_DIST)
     return produced
 
 
@@ -2494,6 +2531,8 @@ def _render_clash_example_yaml(config, provider_ids):
     L.append("  # 真实 IP 由个人配置生成时填入，公开示例里用 TEST-NET-3 占位。")
     L.append("  - IP-CIDR,203.0.113.10/32,DIRECT,no-resolve")
     L.append("  - DOMAIN,cctv.lifehackers.cc,DIRECT")
+    # 阻断 QUIC（UDP 443），与 QX 的 udp_drop_list=443 保持一致，避免 HTTP/3 流量绕过 TCP MitM 重写引擎
+    L.append("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT")
 
     L.append("  # ===== 2. 进程级（macOS 专享，域名规则漏了也能兜住）=====")
     for r in config["rule_sources"]:
@@ -2858,6 +2897,8 @@ def generate_personal_clash_config(config, rule_data):
         lr_s = str(lr).strip()
         if lr_s.startswith(("DOMAIN,", "DOMAIN-SUFFIX,")):
             _emit_direct_rule(lr_s)
+    # 阻断 QUIC（UDP 443），与 QX 的 udp_drop_list=443 保持一致，避免 HTTP/3 流量绕过 TCP MitM 重写引擎
+    L.append("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT")
     # 与 Surge 侧一致：process_platforms 声明「这条进程规则只在哪些端有效」。
     # macOS 上 WorkBuddy 两个客户端的可执行文件都叫 Electron，Clash 的 PROCESS-NAME
     # 同样匹配不到，写出来只是死规则 —— 这类必须按端过滤。
