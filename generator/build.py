@@ -1249,6 +1249,9 @@ def build_projectclash_bodian_module(base_url, out_dir):
     all.conf 不带该参数 —— 这正是「QX 能解锁、Clash 不能」的单点差异。
     原生段落用官方支持的 timeout= 与 requires-body=，没有歧义，也顺带
     可作为「Clash 脚本引擎 / HTTPS 解密是否就绪」的最小验证模块。
+
+    注意：这份只作排障备用，产出 selftest-projectclash.conf，不作为手机端
+    正式入口。手机端统一走官方 QX 兼容路径（见 build_rewrites 里的说明）。
     """
     script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
     pattern = (
@@ -1281,13 +1284,21 @@ def build_projectclash_bodian_module(base_url, out_dir):
         f"hostname = %APPEND% {hosts}\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "bodian-projectclash.conf").write_text(text, encoding="utf-8")
+    (out_dir / "selftest-projectclash.conf").write_text(text, encoding="utf-8")
 
 
 def build_projectclash_full_module(base_url, out_dir, module_text):
-    """把 QX 格式 module.conf 全量转译为 ProjectClash 原生语法模块。
+    """[已停用] 把 QX 格式 module.conf 全量转译为 ProjectClash 原生语法模块。
 
-    官方语法见 https://clash.md/zh/guide/modules 。为什么需要它：
+    ⚠️ 2026-12-04 真机验证失败，不再由 build_rewrites 调用，保留代码仅作回溯。
+    失败原因：.conf 后缀会被 Clash 按 Quantumult X 模块解析
+    （clash.md/zh/guide/compatibility/quantumult-x），只读 [rewrite_local] /
+    [mitm] / [filter_local] / [task_local]；本函数产出的 [Script] /
+    [Map Local] / [URL Rewrite] / [Body Rewrite] 整批不进解析范围，
+    真机上表现为去广告与全部 VIP 解锁同时失效。手机端改用官方兼容路径，
+    即直接分发 QX 格式 module.conf 本身。
+
+    以下为当时的设计动机（前提经复核不成立，仅存档）：
 
     1. QX 兼容层每次只扫描前 32 条脚本（历史 scriptDownloadsPerScan），
        排在第 33 条之后的 VIP 解锁脚本不会被下载运行；原生 [Script]
@@ -1717,13 +1728,18 @@ def build_rewrites(config):
     # 超时改由原生 [Script] 模块的 timeout= 参数处理（官方支持）。
     with open(CLASH_DIST / "module.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
-    build_projectclash_bodian_module(base_url, CLASH_DIST)
-    stats = build_projectclash_full_module(base_url, CLASH_DIST, aio_text)
-    print(
-        f"   🧩 [Clash 原生全量模块] 脚本 {stats['scripts']} / URL 重写 {stats['url_rewrites']} "
-        f"/ 本地映射 {stats['map_locals']} / 正文重写 {stats['body_rewrites']} "
-        f"/ 规则 {stats['rules']} / 未转译 {stats['skipped']}"
-    )
+    build_projectclash_bodian_module(base_url, CLASH_DIST)  # → selftest-projectclash.conf（排障备用）
+    # 手机 Clash 统一走官方 QX 兼容路径：
+    #   https://clash.md/zh/guide/compatibility/quantumult-x
+    # .conf 模块可直接导入，[rewrite_local] 的跳转 / 正文改写 / 请求头改写 /
+    # 脚本、[mitm] 主机名、[filter_local] 规则都会生效。此前自造的原生全量
+    # 模块（full-projectclash.conf）在真机上整体失效，已停用。
+    #
+    # 三个 URL 内容完全一致 = module.conf 本身：早期添加过 bodian / full
+    # 链接的设备只需长按「更新」，不用删除或重新添加；以后内容迭代也只改
+    # 内容、不换链接（订阅式分发约定，见 scripts/verify_release.py U8）。
+    for alias in ("full-projectclash.conf", "bodian-projectclash.conf"):
+        (CLASH_DIST / alias).write_text(aio_text, encoding="utf-8")
     return produced
 
 
