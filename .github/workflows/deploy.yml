@@ -64,6 +64,10 @@ jobs:
       - name: Prepare Deployment Artifacts
         run: |
           cp dist/web/index.html dist/index.html
+          # Clash 模块只经 workers.dev 私有订阅分发，不在公开 Pages 留副本。
+          # 生成器仍产出 dist/clash/module.conf 作为 KV 上传源，但镜像到
+          # gh-pages 之前剔除，避免公开侧出现多个模块链接。
+          rm -f dist/clash/*.conf
 
       - name: Mirror dist to gh-pages branch (jsDelivr fallback source)
         run: |

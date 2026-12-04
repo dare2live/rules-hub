@@ -402,13 +402,10 @@
             <span class="card-icon">🐱</span>
             <div class="card-title">Clash / mihomo (Apple 全平台)</div>
           </div>
-          <p class="card-desc">rule-provider 远程规则集，适配 ProjectClash/Clash-Client（iOS / iPadOS / macOS / tvOS）。与 Surge、QX 同源同序。<br><span style="color: var(--warning);">这份是占位节点模板，日常请用上面的私有订阅。</span><br><span style="color: var(--warning);">重写 / VIP 解锁是独立的「模块」，必须单独在 App 的「配置中心 → 模块」里添加，不会随 clash.yaml 导入。</span><br><span style="color: var(--success);">模块链接固定不变：内容更新后只需长按模块点「更新」，不用删除或重新添加。三个历史链接（module.conf / full-projectclash.conf / bodian-projectclash.conf）内容完全一致，只开一个即可。</span></p>
+          <p class="card-desc">rule-provider 远程规则集，适配 ProjectClash/Clash-Client（iOS / iPadOS / macOS / tvOS）。与 Surge、QX 同源同序。<br><span style="color: var(--warning);">这份是占位节点模板，日常请用上面的私有订阅。</span><br><span style="color: var(--warning);">重写 / VIP 解锁是独立的「模块」，必须单独在 App 的「配置中心 → 模块」里添加，不会随 clash.yaml 导入。</span><br><span style="color: var(--success);">模块只在上方「私有订阅」里复制「🧩 Clash 模块」链接（workers.dev），公开 Pages 不再提供模块副本。链接固定，内容更新后长按模块点「更新」即可，只开一个模块。</span></p>
         </div>
         <button class="copy-btn" onclick="copyLink('{{base_url}}/clash/config.example.yaml')">
           📋 复制 Clash 规则模板（不含节点）
-        </button>
-        <button class="copy-btn" style="background: rgba(167, 139, 250, 0.15); border-color: var(--purple); color: var(--purple);" onclick="copyLink('{{base_url}}/clash/module.conf')">
-          🧩 复制模块链接（去广告 + 全部 VIP 解锁）
         </button>
       </div>
 
@@ -556,7 +553,7 @@
         ['🎯 Quantumult X', 'qx.conf', 'var(--accent)'],
         ['🚀 Shadowrocket', 'shadowrocket.conf', 'var(--warning)'],
         ['🐱 Clash / mihomo', 'clash.yaml', 'var(--purple)'],
-        ['🧩 Clash 模块（重写 / 解锁）', 'module.conf', 'var(--purple)'],
+        ['🧩 Clash 模块（原生 · 单条）', 'module.conf', 'var(--purple)'],
         ['⚡️ Surge', 'surge.conf', 'var(--success)'],
       ];
       let out = '';

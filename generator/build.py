@@ -1247,11 +1247,15 @@ def build_projectclash_bodian_module(base_url, out_dir):
     为什么需要它：QX 的 [rewrite_local] 行尾 `, timeout=N` 在 Clash 的
     ModuleQuantumultXParser 里同样会被拼进脚本 URL（实测 404），而 QX 的
     all.conf 不带该参数 —— 这正是「QX 能解锁、Clash 不能」的单点差异。
-    原生段落用官方支持的 timeout= 与 requires-body=，没有歧义，也顺带
-    可作为「Clash 脚本引擎 / HTTPS 解密是否就绪」的最小验证模块。
+    原生段落用官方支持的 timeout= 与 requires-body=，没有歧义。
 
-    注意：这份只作排障备用，产出 selftest-projectclash.conf，不作为手机端
-    正式入口。手机端统一走官方 QX 兼容路径（见 build_rewrites 里的说明）。
+    ⚠️ 这是真机上唯一验证成功过的形态（2026-12-03，波点 VIP 解锁成功）。
+    两次「全量模块」尝试都整体失效：把 70 条脚本 / 622 条重写 / 515 个
+    hostname 挤进一个文件后，去广告与 VIP 同时不生效（QX 格式与原生格式
+    各试一次，结果相同）。因此手机端模块固定保持本模板：单条 [Script] +
+    精简 [MITM]、约 1KB，只经 workers.dev 私有订阅分发
+    （dist/clash/module.conf），不在 GitHub Pages 上放副本。
+    其他 VIP / 全局去广告若要做，按同样模板拆成独立小模块，不往这里堆。
     """
     script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
     pattern = (
@@ -1284,7 +1288,7 @@ def build_projectclash_bodian_module(base_url, out_dir):
         f"hostname = %APPEND% {hosts}\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "selftest-projectclash.conf").write_text(text, encoding="utf-8")
+    (out_dir / "module.conf").write_text(text, encoding="utf-8")
 
 
 def build_projectclash_full_module(base_url, out_dir, module_text):
@@ -1723,23 +1727,16 @@ def build_rewrites(config):
     with open(rw_dist / "all.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
     CLASH_DIST.mkdir(parents=True, exist_ok=True)
-    # 不再给 Clash 模块追加行尾 `, timeout=30`：ModuleQuantumultXParser 与 QX 一样
-    # 会把参数拼进脚本 URL，导致 bdyybata1.js 404（波点音乐解锁静默失效）。
-    # 超时改由原生 [Script] 模块的 timeout= 参数处理（官方支持）。
-    with open(CLASH_DIST / "module.conf", "w", encoding="utf-8") as f:
-        f.write(aio_text)
-    build_projectclash_bodian_module(base_url, CLASH_DIST)  # → selftest-projectclash.conf（排障备用）
-    # 手机 Clash 统一走官方 QX 兼容路径：
-    #   https://clash.md/zh/guide/compatibility/quantumult-x
-    # .conf 模块可直接导入，[rewrite_local] 的跳转 / 正文改写 / 请求头改写 /
-    # 脚本、[mitm] 主机名、[filter_local] 规则都会生效。此前自造的原生全量
-    # 模块（full-projectclash.conf）在真机上整体失效，已停用。
+    # 手机 Clash 模块 = 唯一一份，严格复刻真机验证成功的单条原生模板
+    # （见 build_projectclash_bodian_module）：[Script] 一条波点脚本 +
+    # 精简 [MITM]，约 1KB。不再产出 QX 格式大文件，也不再产出
+    # full / bodian / selftest 等别名文件。
     #
-    # 三个 URL 内容完全一致 = module.conf 本身：早期添加过 bodian / full
-    # 链接的设备只需长按「更新」，不用删除或重新添加；以后内容迭代也只改
-    # 内容、不换链接（订阅式分发约定，见 scripts/verify_release.py U8）。
-    for alias in ("full-projectclash.conf", "bodian-projectclash.conf"):
-        (CLASH_DIST / alias).write_text(aio_text, encoding="utf-8")
+    # 分发只走 workers.dev 私有订阅（KV key `module` → module.conf）；
+    # CI 的 Prepare 阶段会把 dist/clash/*.conf 从 Pages 产物里剔除，
+    # 因此 GitHub Pages 上不再有模块副本，避免多链接混淆。
+    # 链接固定，内容迭代后设备在模块上点「更新」即可。
+    build_projectclash_bodian_module(base_url, CLASH_DIST)
     return produced
 
 
