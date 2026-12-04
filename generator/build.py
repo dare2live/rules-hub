@@ -1236,7 +1236,7 @@ def apply_projectclash_script_patch(content, rw_id):
     return content
 
 
-def build_projectclash_bodian_module(base_url, out_dir):
+def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
     """生成 ProjectClash 原生语法的波点音乐模块（绕开 QX 兼容层）。
 
     官方模块语法见 https://clash.md/zh/guide/modules ：
@@ -1249,12 +1249,12 @@ def build_projectclash_bodian_module(base_url, out_dir):
     all.conf 不带该参数 —— 这正是「QX 能解锁、Clash 不能」的单点差异。
     原生段落用官方支持的 timeout= 与 requires-body=，没有歧义。
 
-    ⚠️ 这是真机上唯一验证成功过的形态（2026-12-03，波点 VIP 解锁成功），
-    保留为「最小排障对照」：当全量原生模块不生效时，单独添加本文件可判断
-    是脚本引擎 / HTTPS 解密的问题，还是模块体积 / 规则条目的问题。
-    当前不再由 build_rewrites 调用，产出 selftest-projectclash.conf，
-    不参与 KV 与 Pages 分发；正式入口是 build_projectclash_full_module
-    生成的全量原生模块，其 [Script] 第一行即本模块这条波点脚本。
+    ⚠️ 这是真机上唯一验证成功过的形态（2026-12-03，波点 VIP 解锁成功）。
+    因此它就是 workers.dev 唯一入口 module.conf 的正式内容，不再降级为
+    排障文件。历史反复：把 70 条脚本 / 622 条重写 / 516 个 hostname 堆成
+    85KB 全量模块后，真机上波点与去广告同时失效（原生与 QX 格式各试一次，
+    结果相同）。结论：**模块体积/条数是失效诱因，必须按小模块拆分**。
+    任何新增能力都另起独立小模块，单条验证通过再上线，不往本文件里堆。
     """
     script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
     pattern = (
@@ -1287,7 +1287,7 @@ def build_projectclash_bodian_module(base_url, out_dir):
         f"hostname = %APPEND% {hosts}\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "selftest-projectclash.conf").write_text(text, encoding="utf-8")
+    (out_dir / filename).write_text(text, encoding="utf-8")
 
 
 def build_projectclash_full_module(base_url, out_dir, module_text):
@@ -1728,15 +1728,16 @@ def build_rewrites(config):
     with open(rw_dist / "all.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
     CLASH_DIST.mkdir(parents=True, exist_ok=True)
-    # 手机 Clash 模块 = 唯一一份全量原生模块：以真机验证成功的波点单条
-    # [Script] 为第一行锚点，其余重写按同样的官方原生语法转译。
-    # 只经 workers.dev 私有订阅（KV key `module` → module.conf）分发；
-    # CI 的 Prepare 阶段会把 dist/clash/*.conf 从 Pages 产物里剔除，
-    # 因此 GitHub Pages 上不放副本，避免多链接混淆。
-    # 链接固定，内容迭代后设备在模块上点「更新」即可。
-    stats = build_projectclash_full_module(base_url, CLASH_DIST, aio_text)
-    # 单条波点模块仅作本地排障对照，不分发（CI 会剔除 dist/clash/*.conf）。
+    # ⚠️ 真机结论（2026-12-04，两次失败）：85KB 全量模块整体失效 —— 波点不解锁、
+    # 去广告不生效。唯一验证成功的形态是 1148 字节、1 条 [Script]、10 个
+    # hostname 的小模块。因此 module.conf 固定为这份小模块，不再写全量。
+    # 其他能力（去广告 / 其他 VIP）另起独立小模块逐个验证，不往这里堆。
+    # 分发只走 workers.dev 私有订阅（KV key `module` → module.conf），
+    # CI 的 Prepare 阶段剔除 dist/clash/*.conf，Pages 上不留副本。
     build_projectclash_bodian_module(base_url, CLASH_DIST)
+    # 全量转译保留为本地存档 dist/clash/archive/，不参与任何分发。
+    archive = CLASH_DIST / "archive"
+    stats = build_projectclash_full_module(base_url, archive, aio_text)
     print(
         f"   🧩 [Clash 原生全量模块] 脚本 {stats['scripts']} / URL 重写 {stats['url_rewrites']} "
         f"/ 本地映射 {stats['map_locals']} / 正文重写 {stats['body_rewrites']} "
