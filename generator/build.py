@@ -1249,13 +1249,12 @@ def build_projectclash_bodian_module(base_url, out_dir):
     all.conf 不带该参数 —— 这正是「QX 能解锁、Clash 不能」的单点差异。
     原生段落用官方支持的 timeout= 与 requires-body=，没有歧义。
 
-    ⚠️ 这是真机上唯一验证成功过的形态（2026-12-03，波点 VIP 解锁成功）。
-    两次「全量模块」尝试都整体失效：把 70 条脚本 / 622 条重写 / 515 个
-    hostname 挤进一个文件后，去广告与 VIP 同时不生效（QX 格式与原生格式
-    各试一次，结果相同）。因此手机端模块固定保持本模板：单条 [Script] +
-    精简 [MITM]、约 1KB，只经 workers.dev 私有订阅分发
-    （dist/clash/module.conf），不在 GitHub Pages 上放副本。
-    其他 VIP / 全局去广告若要做，按同样模板拆成独立小模块，不往这里堆。
+    ⚠️ 这是真机上唯一验证成功过的形态（2026-12-03，波点 VIP 解锁成功），
+    保留为「最小排障对照」：当全量原生模块不生效时，单独添加本文件可判断
+    是脚本引擎 / HTTPS 解密的问题，还是模块体积 / 规则条目的问题。
+    当前不再由 build_rewrites 调用，产出 selftest-projectclash.conf，
+    不参与 KV 与 Pages 分发；正式入口是 build_projectclash_full_module
+    生成的全量原生模块，其 [Script] 第一行即本模块这条波点脚本。
     """
     script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
     pattern = (
@@ -1288,32 +1287,30 @@ def build_projectclash_bodian_module(base_url, out_dir):
         f"hostname = %APPEND% {hosts}\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "module.conf").write_text(text, encoding="utf-8")
+    (out_dir / "selftest-projectclash.conf").write_text(text, encoding="utf-8")
 
 
 def build_projectclash_full_module(base_url, out_dir, module_text):
-    """[已停用] 把 QX 格式 module.conf 全量转译为 ProjectClash 原生语法模块。
+    """把 QX all-in-one 重写全量转译为 ProjectClash 原生语法模块。
 
-    ⚠️ 2026-12-04 真机验证失败，不再由 build_rewrites 调用，保留代码仅作回溯。
-    失败原因：.conf 后缀会被 Clash 按 Quantumult X 模块解析
-    （clash.md/zh/guide/compatibility/quantumult-x），只读 [rewrite_local] /
-    [mitm] / [filter_local] / [task_local]；本函数产出的 [Script] /
-    [Map Local] / [URL Rewrite] / [Body Rewrite] 整批不进解析范围，
-    真机上表现为去广告与全部 VIP 解锁同时失效。手机端改用官方兼容路径，
-    即直接分发 QX 格式 module.conf 本身。
+    设计依据：2026-12-03 波点音乐单条原生 [Script] + [MITM] 模块在真机上
+    验证成功（VIP 解锁生效）；QX 格式 69KB / 早期原生全量 85KB 两次尝试
+    整体失效。本版按用户定的标准重做：
 
-    以下为当时的设计动机（前提经复核不成立，仅存档）：
+    1. 波点那条逐字节保持成功模板的写法，并放在 [Script] 第一行 ——
+       它是唯一验证过的锚点，大模块里也必须第一个被注册运行。
+    2. 其余脚本类重写全部用同样的 [Script] 原生语法；去广告的
+       reject-200 / reject-dict / reject-img 用官方 [Map Local]，
+       reject / 302 用 [URL Rewrite]，正文替换用 [Body Rewrite]。
+    3. [MITM] hostname 拆成多行、每行都带 %APPEND% —— 早期全量版把
+       515 个主机名挤成单行（约 1 万字符），怀疑是解密范围解析失败的
+       原因；官方文档明确不写 %APPEND% 会替换掉前序模块的网站。
+    4. 不再产出 [Rule] 段：filter_local 是 QX 的分流规则，Clash 侧由
+       clash.yaml 负责，塞进重写模块只会徒增干扰。
 
-    1. QX 兼容层每次只扫描前 32 条脚本（历史 scriptDownloadsPerScan），
-       排在第 33 条之后的 VIP 解锁脚本不会被下载运行；原生 [Script]
-       官方明确「不限制脚本的大小或数量」。
-    2. QX 专有 reject-200 / reject-dict / reject-img 在兼容层没有等价语义，
-       去广告规则容易整批进「已跳过」；原生 [Map Local] / [URL Rewrite]
-       可以精确表达空 200、空 JSON、拒绝连接。
-    3. 所有脚本地址都是绝对 URL、无行尾参数，不会重演波点脚本 404。
-
-    注意：本模块已包含波点与全部重写，与 module.conf /
-    bodian-projectclash.conf 三选一，不要同时开启，否则同一请求被重复改写。
+    Clash 按内容判断模块格式（clash.md/zh/guide/modules），[Script] 等
+    原生段会被正确识别；脚本数量与大小不受限制。所有 script-path 都是
+    绝对 http(s) 地址、无行尾参数，不会重演波点脚本 404。
     """
     sections = {}
     cur = None
@@ -1329,8 +1326,9 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
         return [l for l in sections.get(name, [])
                 if l.strip() and not l.lstrip().startswith("#")]
 
-    scripts, url_rewrites, map_locals, body_rewrites, rules = [], [], [], [], []
+    scripts, url_rewrites, map_locals, body_rewrites = [], [], [], []
     skipped = []
+    bodian_line = None
 
     for i, line in enumerate(active("rewrite_local"), 1):
         pattern, sep, rest = line.partition(" url ")
@@ -1368,8 +1366,8 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
             if not target.startswith(("http://", "https://")):
                 skipped.append((i, "脚本地址不是绝对 URL", line))
                 continue
-            # [Script] 的参数以逗号分隔；正则里的 {m,n} 量词含逗号，
-            # 替换会破坏量词语义，这类行留给 QX 格式模块兜底。
+            # [Script] 的参数以逗号分隔；正则里的 {m,n} 量词含逗号时，
+            # 干脆跳过该行（不影响波点等主脚本），避免破坏量词语义。
             if "," in pattern:
                 skipped.append((i, "正则含逗号（量词），原生 [Script] 无法表达", line))
                 continue
@@ -1383,22 +1381,17 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
             if needs_body:
                 args += ", requires-body=true"
             args += f", timeout=30, script-path={target}"
-            scripts.append(f"R{i:03d} = {args}")
+            if "bdyybata1.js" in target:
+                # 真机唯一验证成功的那一条：名称、参数、顺序全部保持模板原样，
+                # 并强制置顶为 [Script] 第一行。
+                bodian_line = f"波点音乐 = {args}"
+            else:
+                scripts.append(f"R{i:03d} = {args}")
         else:
             skipped.append((i, f"未知重写类型 {rtype}", line))
 
-    for line in active("filter_local"):
-        parts = [p.strip() for p in line.strip().split(",")]
-        if len(parts) < 3:
-            continue
-        kind, host, policy = parts[0], parts[1], parts[2].upper()
-        ct = {"host": "DOMAIN", "host-suffix": "DOMAIN-SUFFIX",
-              "host-keyword": "DOMAIN-KEYWORD"}.get(kind)
-        if not ct or not host:
-            continue
-        rules.append(
-            f"{ct},{host},{policy if policy in ('DIRECT', 'REJECT') else 'REJECT'}"
-        )
+    if bodian_line:
+        scripts.insert(0, bodian_line)
 
     hosts = ""
     for line in active("mitm"):
@@ -1407,33 +1400,41 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
             hosts = re.sub(r"^%APPEND%\s*", "", val.strip())
             break
 
+    # 515 个主机名挤成单行（约 1 万字符）曾导致解密范围疑似解析失败，
+    # 改为每行 20 个、每行都带 %APPEND%（官方文档：不写会替换掉前序模块
+    # 写的网站，而不是追加）。
+    host_items = [h.strip() for h in hosts.split(",") if h.strip()]
+    mitm_lines = [
+        "hostname = %APPEND% " + ", ".join(host_items[i:i + 20])
+        for i in range(0, len(host_items), 20)
+    ]
+
     blocks = [
         "#!name=Rules Hub · 全量重写（ProjectClash 原生）",
-        "#!desc=脚本 / 去广告 / VIP 解锁全量转译，绕开 QX 兼容层 32 条脚本上限与 reject 变体缺失",
+        "#!desc=以真机验证成功的波点单条为锚点，去开屏 / 去广告 / 应用净化 / 全部 VIP 解锁统一用官方原生语法",
         f"#!homepage={base_url}/",
         "",
-        "# 由 generator/build.py 自动转译自 dist/clash/module.conf，请勿手改。",
+        "# 由 generator/build.py 自动转译自 QX all-in-one 重写，请勿手改。",
         f"# 脚本 {len(scripts)} / URL 重写 {len(url_rewrites)} / 本地映射 {len(map_locals)} "
-        f"/ 正文重写 {len(body_rewrites)} / 规则 {len(rules)}；未转译 {len(skipped)} 条见文末。",
-        "# 与 module.conf、bodian-projectclash.conf 三选一，不要同时开启。",
+        f"/ 正文重写 {len(body_rewrites)}；未转译 {len(skipped)} 条见文末。",
+        "# 唯一入口：workers.dev 私有订阅里的 module.conf；只开这一个模块。",
         "",
     ]
     for title, rows in (("[Script]", scripts), ("[URL Rewrite]", url_rewrites),
-                        ("[Map Local]", map_locals), ("[Body Rewrite]", body_rewrites),
-                        ("[Rule]", rules)):
+                        ("[Map Local]", map_locals), ("[Body Rewrite]", body_rewrites)):
         if rows:
             blocks += [title] + rows + [""]
-    blocks += ["[MITM]", f"hostname = %APPEND% {hosts}", ""]
+    blocks += ["[MITM]"] + mitm_lines + [""]
     if skipped:
-        blocks.append("# 未转译行（继续由 QX 格式 module.conf 兜底）：")
+        blocks.append("# 未转译行（原生语法无法安全表达，保留在 QX 端）：")
         blocks += [f"#   [{i}] {reason}: {line[:110]}" for i, reason, line in skipped]
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "full-projectclash.conf").write_text(
+    (out_dir / "module.conf").write_text(
         "\n".join(blocks) + "\n", encoding="utf-8"
     )
     return {"scripts": len(scripts), "url_rewrites": len(url_rewrites),
             "map_locals": len(map_locals), "body_rewrites": len(body_rewrites),
-            "rules": len(rules), "skipped": len(skipped)}
+            "rules": 0, "skipped": len(skipped)}
 
 
 def build_rewrites(config):
@@ -1727,16 +1728,20 @@ def build_rewrites(config):
     with open(rw_dist / "all.conf", "w", encoding="utf-8") as f:
         f.write(aio_text)
     CLASH_DIST.mkdir(parents=True, exist_ok=True)
-    # 手机 Clash 模块 = 唯一一份，严格复刻真机验证成功的单条原生模板
-    # （见 build_projectclash_bodian_module）：[Script] 一条波点脚本 +
-    # 精简 [MITM]，约 1KB。不再产出 QX 格式大文件，也不再产出
-    # full / bodian / selftest 等别名文件。
-    #
-    # 分发只走 workers.dev 私有订阅（KV key `module` → module.conf）；
+    # 手机 Clash 模块 = 唯一一份全量原生模块：以真机验证成功的波点单条
+    # [Script] 为第一行锚点，其余重写按同样的官方原生语法转译。
+    # 只经 workers.dev 私有订阅（KV key `module` → module.conf）分发；
     # CI 的 Prepare 阶段会把 dist/clash/*.conf 从 Pages 产物里剔除，
-    # 因此 GitHub Pages 上不再有模块副本，避免多链接混淆。
+    # 因此 GitHub Pages 上不放副本，避免多链接混淆。
     # 链接固定，内容迭代后设备在模块上点「更新」即可。
+    stats = build_projectclash_full_module(base_url, CLASH_DIST, aio_text)
+    # 单条波点模块仅作本地排障对照，不分发（CI 会剔除 dist/clash/*.conf）。
     build_projectclash_bodian_module(base_url, CLASH_DIST)
+    print(
+        f"   🧩 [Clash 原生全量模块] 脚本 {stats['scripts']} / URL 重写 {stats['url_rewrites']} "
+        f"/ 本地映射 {stats['map_locals']} / 正文重写 {stats['body_rewrites']} "
+        f"/ 未转译 {stats['skipped']}"
+    )
     return produced
 
 
