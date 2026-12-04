@@ -1236,6 +1236,42 @@ def apply_projectclash_script_patch(content, rw_id):
     return content
 
 
+def _bodian_upstream_hosts():
+    """从上游波点脚本自带的 [mitm] 段提取解密目标（只取 Clash 能接受的写法）。
+
+    上游文件头部把 QX 模块头与 JS 代码打包在同一个文件里，第 18 行的
+    `hostname = ...` 就是作者声明的解密范围，含多个 IP 直连目标。
+    Rules 是公开仓，红线禁止写真实 IPv4 字面量，因此这里在构建期读取，
+    不把 IP 固化进源码。
+
+    过滤规则：
+      - 含 `:` 的（如 `1.2.3.4:443`）：Clash 的 hostname 不接受端口写法，
+        整行会解析失败并导致 [MITM] 全段失效，故丢弃端口条目；
+      - 通配符多于一个的（如 `39.156.12*.*`、`*.kuwo.*`）：Clash 只支持
+        单段 `*.domain.tld` 形式，QX 的多段通配会让整行解析失败；
+        域名部分已由调用方用 *.kuwo.cn / *.kuwo.com 覆盖。
+    """
+    src = REWRITES_CACHE_DIR / "bdyybata1.js"
+    try:
+        text = src.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s.lower().startswith("hostname"):
+            continue
+        _, _, raw = s.partition("=")
+        picked = []
+        for item in raw.split(","):
+            h = item.strip()
+            if not h or ":" in h or h.count("*") > 1:
+                continue
+            if h not in picked:
+                picked.append(h)
+        return picked
+    return []
+
+
 def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
     """生成 ProjectClash 原生语法的波点音乐模块（绕开 QX 兼容层）。
 
@@ -1269,11 +1305,25 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
         r"|abtest\/ui\/info)|us\.l\.qq\.com\/exapp|"
         r"xs\.gdt\.qq\.com\/style_factory\/template_list)"
     )
-    hosts = (
-        "bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn, "
-        "bodianimgcdn.kuwo.cn, h5s.kuwo.cn, *.kuwo.cn, us.l.qq.com, "
-        "xs.gdt.qq.com, ad.tencentmusic.com"
-    )
+    # MITM 范围必须对齐上游脚本作者自己写的清单（rewrites/cached/bdyybata1.js
+    # 第 18 行的 [mitm] 段），不能自己精简。上游还列了 `*.kuwo.*`、`*.l.qq.com`、
+    # `bd-api.kuwo.com` 以及若干 `IP:端口` 目标 —— 说明波点 App 存在 IP 直连 +
+    # Host 头访问 API 的行为，只列域名会漏掉这些连接，解密不到 → 脚本不执行 →
+    # VIP 不解锁且广告照旧。
+    #
+    # 注意：Rules 是公开仓，红线禁止出现真实 IPv4 字面量，所以上游清单里的
+    # IP 一律在构建期从上游文件读取（_bodian_upstream_hosts），不写进本源码。
+    base_hosts = [
+        "bd-api.kuwo.cn", "bd-api.kuwo.com", "h5app.kuwo.cn",
+        "bodianyin.kuwo.cn", "ab-bodian.kuwo.cn", "bodianimgcdn.kuwo.cn",
+        "h5s.kuwo.cn", "*.kuwo.cn", "*.kuwo.com", "*.l.qq.com",
+        "us.l.qq.com", "xs.gdt.qq.com", "ad.tencentmusic.com",
+    ]
+    hosts = list(base_hosts)
+    for h in _bodian_upstream_hosts():
+        if h not in hosts:
+            hosts.append(h)
+    hosts = ", ".join(hosts)
     text = (
         "#!name=Rules Hub · 波点音乐（ProjectClash 原生）\n"
         "#!desc=官方 [Script] + [MITM] 语法，绕开 QX 兼容层；用于解锁波点音乐并验证 Clash 脚本引擎\n"
