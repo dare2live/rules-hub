@@ -1965,8 +1965,6 @@ def generate_personal_qx_config(config, produced=None):
     # 否则策略组会把所有节点成员过滤掉（Claude 组塌缩成 proxy/direct，默认落进 Proxy 组）。
     try:
         for _n in parse_nodes_for_clash():
-            if _n.get("type") == "vless":
-                continue
             if _n.get("name") and _n["name"] not in node_tags:
                 node_tags.append(_n["name"])
     except Exception:
