@@ -125,24 +125,22 @@ policies:
       - "Google Oregon HY2"
       - "Lightsail Singapore HY2"
       - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 圣何塞自动备用"
       - "🇺🇸 美国自动优选"
       - "DIRECT"
 
   - name: "Media"
     type: "select"
-    desc: "国际流媒体（YouTube、Netflix、Spotify），走免费 10TB Oracle 圣何塞（HY2 优先）保新加坡 1TB 额度"
+    desc: "国际流媒体（YouTube、Netflix、Spotify），走免费 10TB Oracle 圣何塞（HY2 优先）保 GCP 200G 额度"
     qx_default: "Oracle San Jose"
-    default_select: "🇺🇸 圣何塞自动备用"
+    default_select: "Oracle San Jose HY2"
     proxies:
+      - "Oracle San Jose HY2"
+      - "Oracle San Jose"
       - "Lightsail Singapore"
       - "Lightsail Singapore Reality"
-      - "Oracle San Jose"
-      - "Oracle San Jose HY2"
       - "Google Oregon"
       - "Lightsail Singapore HY2"
       - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 圣何塞自动备用"
       - "🇺🇸 美国自动优选"
       - "Proxy"
       - "DIRECT"
@@ -162,7 +160,6 @@ policies:
       - "Google Oregon HY2"
       - "Google Oregon"
       - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 圣何塞自动备用"
       - "🇺🇸 美国自动优选"
       - "DIRECT"
 
@@ -182,23 +179,16 @@ fallback_groups:
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore"
 
-  - name: "🇺🇸 圣何塞自动备用"
-    type: "fallback"
-    test_url: "http://cp.cloudflare.com/generate_204"
-    interval: 180
-    tolerance: 50
-    proxies:
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose"
-
   - name: "🇺🇸 美国自动优选"
     type: "url-test"
     test_url: "http://cp.cloudflare.com/generate_204"
     interval: 300
     tolerance: 50
     proxies:
-      - "Oracle San Jose"
+      - "Google Oregon HY2"
       - "Google Oregon"
+      - "Oracle San Jose HY2"
+      - "Oracle San Jose"
 
 # 3. 规则分类与策略映射（本地定制 + 开源知名上游自动融合）
 rule_sources:

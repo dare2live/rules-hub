@@ -2969,8 +2969,9 @@ def _format_clash_proxy_lines(n):
     if n["type"] == "hysteria2":
         if n.get("ports"):
             lines.append(f"    ports: {clash_yaml_scalar(n['ports'])}")
-        if n.get("hop-interval"):
-            lines.append(f"    hop-interval: {clash_yaml_scalar(n['hop-interval'])}")
+        if n.get("hop-interval") is not None:
+            hv = n["hop-interval"]
+            lines.append(f"    hop-interval: {clash_yaml_scalar(hv) if isinstance(hv, str) else hv}")
         if n.get("up"):
             lines.append(f"    up: {clash_yaml_scalar(n['up'])}")
         if n.get("down"):
