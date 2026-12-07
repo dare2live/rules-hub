@@ -647,9 +647,15 @@ def build_surge(config, rule_data):
     # Fallback groups
     # 关掉后台测速：Surge 没有 Clash 的 lazy 概念，url-test/fallback 必定周期性直连真实 IP。
     # 自建单节点本来就没有「节点池互相替换」的前提，自动测速纯属给墙发信标，故改成手动 select。
+    surge_known_nodes = set(CFG_SURGE.get("proxy_slots", []))
+    fallback_names_set = {fg["name"] for fg in config.get("fallback_groups", [])}
+    policy_names_set = {p["name"] for p in config.get("policies", []) if p.get("type") == "select"}
+    surge_allowed = surge_known_nodes | fallback_names_set | policy_names_set | {"DIRECT", "REJECT"}
+
     for fg in config.get("fallback_groups", []):
         g_name = fg["name"]
-        proxies_str = ", ".join(fg["proxies"])
+        fg_members = [m for m in fg["proxies"] if m in surge_allowed]
+        proxies_str = ", ".join(fg_members)
         profile.append(f"{g_name} = select, {proxies_str}")
     
     profile.append("")
@@ -658,7 +664,7 @@ def build_surge(config, rule_data):
         p_name = p["name"]
         p_type = p["type"]
         if p_type == "select":
-            members = [m for m in p["proxies"] if m != p_name]
+            members = [m for m in p["proxies"] if m != p_name and m in surge_allowed]
             # 每个组末尾都补上 Proxy 与 DIRECT，和 QX 侧一致：
             # 不补的话想临时把某个组切成直连，客户端里根本没这个选项，
             # 只能回来改配置重新生成 —— 那正是「每次更新都得手工调整」的来源。
@@ -1959,6 +1965,8 @@ def generate_personal_qx_config(config, produced=None):
     # 否则策略组会把所有节点成员过滤掉（Claude 组塌缩成 proxy/direct，默认落进 Proxy 组）。
     try:
         for _n in parse_nodes_for_clash():
+            if _n.get("type") == "vless":
+                continue
             if _n.get("name") and _n["name"] not in node_tags:
                 node_tags.append(_n["name"])
     except Exception:
@@ -2743,8 +2751,10 @@ def _render_clash_example_yaml(config, provider_ids):
     L.append("  # 真实 IP 由个人配置生成时填入，公开示例里用 TEST-NET-3 占位。")
     L.append("  - IP-CIDR,203.0.113.10/32,DIRECT,no-resolve")
     L.append("  - DOMAIN,cctv.lifehackers.cc,DIRECT")
-    # 阻断 QUIC（UDP 443），与 QX 的 udp_drop_list=443 保持一致，避免 HTTP/3 流量绕过 TCP MitM 重写引擎
-    L.append("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT")
+    # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
+    # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
+    for quic_suffix in ("kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com"):
+        L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
 
     L.append("  # ===== 2. 进程级（macOS 专享，域名规则漏了也能兜住）=====")
     for r in config["rule_sources"]:
@@ -2918,6 +2928,56 @@ def parse_nodes_for_clash():
     return nodes
 
 
+def _format_clash_proxy_lines(n):
+    """Serialize a Clash proxy dict into YAML list item lines."""
+    lines = [
+        f"  - name: {clash_yaml_scalar(n['name'])}",
+        f"    type: {n['type']}",
+        f"    server: {n['server']}",
+        f"    port: {n['port']}",
+    ]
+    if n["type"] == "ss":
+        lines.append(f"    cipher: {n['cipher']}")
+    if n.get("password"):
+        lines.append(f"    password: {clash_yaml_scalar(n['password'])}")
+    if n["type"] == "ss":
+        lines.append("    udp: true")
+    if n["type"] == "vless":
+        if n.get("uuid"):
+            lines.append(f"    uuid: {clash_yaml_scalar(n['uuid'])}")
+        if n.get("flow"):
+            lines.append(f"    flow: {n['flow']}")
+        if "tls" in n:
+            lines.append(f"    tls: {'true' if n['tls'] else 'false'}")
+        if "udp" in n:
+            lines.append(f"    udp: {'true' if n['udp'] else 'false'}")
+        if n.get("servername"):
+            lines.append(f"    servername: {n['servername']}")
+        if n.get("client-fingerprint"):
+            lines.append(f"    client-fingerprint: {n['client-fingerprint']}")
+        ro = n.get("reality-opts")
+        if isinstance(ro, dict) and ro:
+            lines.append("    reality-opts:")
+            if ro.get("public-key"):
+                lines.append(f"      public-key: {clash_yaml_scalar(ro['public-key'])}")
+            if ro.get("short-id"):
+                lines.append(f"      short-id: {clash_yaml_scalar(ro['short-id'])}")
+    if n.get("sni"):
+        lines.append(f"    sni: {n['sni']}")
+    if n.get("skip-cert-verify"):
+        lines.append("    skip-cert-verify: true")
+    if n["type"] == "hysteria2":
+        if n.get("ports"):
+            lines.append(f"    ports: {clash_yaml_scalar(n['ports'])}")
+        if n.get("hop-interval"):
+            lines.append(f"    hop-interval: {clash_yaml_scalar(n['hop-interval'])}")
+        if n.get("up"):
+            lines.append(f"    up: {clash_yaml_scalar(n['up'])}")
+        if n.get("down"):
+            lines.append(f"    down: {clash_yaml_scalar(n['down'])}")
+    return lines
+
+
 def generate_personal_clash_config(config, rule_data):
     """生成本机用的 Clash 配置（含真实节点，gitignored，绝不进仓库）。"""
     nodes = parse_nodes_for_clash()
@@ -2936,19 +2996,7 @@ def generate_personal_clash_config(config, rule_data):
     L.extend(_clash_core_header_lines())
     L.append("proxies:")
     for n in nodes:
-        L.append(f"  - name: {clash_yaml_scalar(n['name'])}")
-        L.append(f"    type: {n['type']}")
-        L.append(f"    server: {n['server']}")
-        L.append(f"    port: {n['port']}")
-        if n["type"] == "ss":
-            L.append(f"    cipher: {n['cipher']}")
-        L.append(f"    password: {clash_yaml_scalar(n['password'])}")
-        if n["type"] == "ss":
-            L.append("    udp: true")
-        if n.get("sni"):
-            L.append(f"    sni: {n['sni']}")
-        if n.get("skip-cert-verify"):
-            L.append("    skip-cert-verify: true")
+        L.extend(_format_clash_proxy_lines(n))
     L.append("")
 
     priv_path = BASE_DIR / ".private" / "clash_providers.yaml"
@@ -3109,8 +3157,10 @@ def generate_personal_clash_config(config, rule_data):
         lr_s = str(lr).strip()
         if lr_s.startswith(("DOMAIN,", "DOMAIN-SUFFIX,")):
             _emit_direct_rule(lr_s)
-    # 阻断 QUIC（UDP 443），与 QX 的 udp_drop_list=443 保持一致，避免 HTTP/3 流量绕过 TCP MitM 重写引擎
-    L.append("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT")
+    # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
+    # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
+    for quic_suffix in ("kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com"):
+        L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
     # 与 Surge 侧一致：process_platforms 声明「这条进程规则只在哪些端有效」。
     # macOS 上 WorkBuddy 两个客户端的可执行文件都叫 Electron，Clash 的 PROCESS-NAME
     # 同样匹配不到，写出来只是死规则 —— 这类必须按端过滤。
@@ -3153,7 +3203,24 @@ def _node_to_uri(n):
         q = f"?sni={n['sni']}" if n.get("sni") else ""
         if n.get("skip-cert-verify"):
             q += ("&" if q else "?") + "insecure=1"
+        if n.get("ports"):
+            q += ("&" if q else "?") + f"mport={n['ports']}"
         return f"hysteria2://{n['password']}@{n['server']}:{n['port']}{q}#{tag}"
+    if n["type"] == "vless":
+        ro = n.get("reality-opts") or {}
+        params = ["encryption=none", "type=tcp"]
+        if n.get("flow"):
+            params.append(f"flow={n['flow']}")
+        if ro.get("public-key"):
+            params.append("security=reality")
+            params.append(f"pbk={urllib.parse.quote(ro['public-key'], safe='')}")
+            if ro.get("short-id"):
+                params.append(f"sid={urllib.parse.quote(ro['short-id'], safe='')}")
+        if n.get("servername"):
+            params.append(f"sni={n['servername']}")
+        if n.get("client-fingerprint"):
+            params.append(f"fp={n['client-fingerprint']}")
+        return f"vless://{n['uuid']}@{n['server']}:{n['port']}?{'&'.join(params)}#{tag}"
     return None
 
 
@@ -3182,19 +3249,7 @@ def build_private_node_subs():
         "proxies:",
     ]
     for n in nodes:
-        lines.append(f"  - name: {clash_yaml_scalar(n['name'])}")
-        lines.append(f"    type: {n['type']}")
-        lines.append(f"    server: {n['server']}")
-        lines.append(f"    port: {n['port']}")
-        if n["type"] == "ss":
-            lines.append(f"    cipher: {n['cipher']}")
-        lines.append(f"    password: {clash_yaml_scalar(n['password'])}")
-        if n["type"] == "ss":
-            lines.append("    udp: true")
-        if n.get("sni"):
-            lines.append(f"    sni: {n['sni']}")
-        if n.get("skip-cert-verify"):
-            lines.append("    skip-cert-verify: true")
+        lines.extend(_format_clash_proxy_lines(n))
     (PRIVATE_DIR / "nodes.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     # 2) 全协议通用分享链接（base64 包裹，HY2 排在 SS 之前），QX / Shadowrocket / Surge / v2rayN 通用
