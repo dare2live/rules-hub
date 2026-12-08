@@ -54,6 +54,10 @@ SURGE_PROFILE = (
     Path.home() / "Library" / "Application Support" / "Surge" / "Profiles" / "Surge-RulesHub.conf"
 )
 
+# 自研会员脚本的版本号：客户端按 URL 缓存脚本本体，改脚本逻辑就 +1。
+# 只改字段值不用动它（字段值在 KV 的 vip-spec 里）。
+VIP_SCRIPT_VER = "2"
+
 # (KV key, 对外文件名, 本地文件, 说明, 是否必须存在)
 UPLOADS = [
     ("qx", "qx.conf", BASE_DIR / "QuantumultX_Personal.conf", "Quantumult X 完整配置", True),
@@ -469,8 +473,12 @@ def build_vip_module(domain, token):
         "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/"
         "(?:ucenter\\/users\\/pub"
         "|play\\/music\\/v2\\/checkRight"
-        "|service\\/global\\/config\\/scene)"
+        "|service\\/global\\/config\\/scene"
+        "|service\\/music\\/info)"
     )
+    # 客户端按 URL 缓存脚本本体，改脚本逻辑必须换 URL 才会重新下载；
+    # 字段值改 KV 的 vip-spec 即可，不需要动这里。
+    ver = VIP_SCRIPT_VER
     text = "\n".join([
         "#!name=Rules Hub · 波点会员（自研轻量脚本）",
         "#!desc=毫秒级解锁会员徽章、放开播放权限、关掉开屏；替代 176KB 混淆脚本，与「波点音乐」二选一",
@@ -479,7 +487,7 @@ def build_vip_module(domain, token):
         "[Script]",
         "波点会员 = type=http-response, "
         f"pattern={pattern}, "
-        f"requires-body=true, timeout=8, script-path={domain}/{token}/vip-script.js",
+        f"requires-body=true, timeout=8, script-path={domain}/{token}/vip-script.js?v={ver}",
         "",
         "[MITM]",
         "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn",

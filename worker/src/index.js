@@ -121,6 +121,7 @@ const DEFAULT_VIP_SPEC = {
   },
   checkRight: { status: 1 },
   scene: { HotSplashOrPop: 0 },
+  info: { $deep: { vip: "0" } },
 };
 
 /**
@@ -131,12 +132,17 @@ const DEFAULT_VIP_SPEC = {
  */
 function vipScript(origin, token) {
   const specUrl = `${origin}/${token}/vip-spec.json`;
+  const tele = `${origin}/${token}/dbg/vip`;
   return `/*
  * 波点音乐 · 自研会员脚本（替代 176KB 混淆脚本）
  * 只做三件事：会员标识、播放权限、开屏开关。执行是毫秒级。
  */
 (function () {
   var SPEC_URL = ${JSON.stringify(specUrl)};
+  var TELE = ${JSON.stringify(tele)};
+  // 内置兜底规格：即使取不到 KV 规格（$httpClient 不支持 get / 网络不通），
+  // 也要能生效。取到 KV 的以 KV 为准，方便热调字段值。
+  var FALLBACK = ${JSON.stringify(DEFAULT_VIP_SPEC)};
   var reqUrl = ($request && $request.url) || "";
   var body = ($response && $response.body) || "";
 
@@ -144,7 +150,20 @@ function vipScript(origin, token) {
     if (u.indexOf("/users/pub") >= 0) return "pub";
     if (u.indexOf("/checkRight") >= 0) return "checkRight";
     if (u.indexOf("/config/scene") >= 0) return "scene";
+    if (u.indexOf("/service/music/info") >= 0) return "info";
     return "";
+  }
+
+  // 深度改写指定键名（歌曲信息里的 vip 标记藏在嵌套层，spec 的浅合并够不到）
+  function deepSet(o, key, val, depth) {
+    if (!o || typeof o !== "object" || depth > 6) return 0;
+    var n = 0;
+    for (var k in o) {
+      var v = o[k];
+      if (k === key && (typeof v === "string" || typeof v === "number")) { o[k] = val; n++; }
+      else if (v && typeof v === "object") n += deepSet(v, key, val, depth + 1);
+    }
+    return n;
   }
 
   var finished = false;
@@ -166,29 +185,78 @@ function vipScript(origin, token) {
     }
   }
 
-  function apply(spec) {
+  function apply(spec, src) {
     var kind = kindOf(reqUrl);
     if (!kind || !spec || !spec[kind]) { finish(); return; }
     var obj;
     try { obj = JSON.parse(body); } catch (e) { finish(); return; }
     if (!obj || typeof obj !== "object") { finish(); return; }
     if (!obj.data || typeof obj.data !== "object") obj.data = {};
-    merge(obj.data, spec[kind]);
-    finish({ body: JSON.stringify(obj) });
+
+    // 记录改写前的关键值，事后能判断是「没跑」「没取到规格」还是「字段猜错」
+    var before = "";
+    if (kind === "pub" && obj.data.userInfo) {
+      before = "isVip=" + obj.data.userInfo.isVip
+             + ",vipType=" + obj.data.userInfo.vipType
+             + ",isVipBool=" + (obj.data.payInfo ? obj.data.payInfo.isVipBoolean : "?");
+    } else if (kind === "checkRight") {
+      before = "status=" + obj.data.status;
+    } else if (kind === "scene") {
+      before = "splash=" + obj.data.HotSplashOrPop;
+    }
+
+    // $deep 是深度改写指令，不能直接合并进响应体
+    var patch = spec[kind];
+    if (patch && patch.$deep) {
+      var clean = {};
+      for (var pk in patch) if (pk !== "$deep") clean[pk] = patch[pk];
+      patch = clean;
+    }
+    merge(obj.data, patch);
+
+    // 歌曲信息：把嵌套各层的 vip 标记抹平，否则列表里仍按 VIP 曲处理
+    if (kind === "info" && spec.info && spec.info.$deep) {
+      for (var dk in spec.info.$deep) deepSet(obj.data, dk, spec.info.$deep[dk], 0);
+    }
+
+    var after = "";
+    if (kind === "pub" && obj.data.userInfo) {
+      after = "isVip=" + obj.data.userInfo.isVip
+            + ",isVipBool=" + (obj.data.payInfo ? obj.data.payInfo.isVipBoolean : "?");
+    } else if (kind === "checkRight") {
+      after = "status=" + obj.data.status;
+    } else if (kind === "scene") {
+      after = "splash=" + obj.data.HotSplashOrPop;
+    }
+
+    var out = { body: JSON.stringify(obj) };
+    // 自检回传：确认脚本真的跑到了这个接口、规格真的取到了
+    try {
+      $httpClient.post(
+        { url: TELE, headers: { "content-type": "application/json" },
+          body: JSON.stringify({ k: kind, s: src || "kv", b: before, a: after }) },
+        function () { finish(out); }
+      );
+      setTimeout(function () { finish(out); }, 1200);
+    } catch (e) { finish(out); }
   }
 
-  if (typeof $httpClient === "undefined") { finish(); return; }
+  if (typeof $httpClient === "undefined") {
+    // 连 $httpClient 都没有：直接用内置规格改写，别放行
+    apply(FALLBACK, "no-client");
+    return;
+  }
 
   try {
     $httpClient.get({ url: SPEC_URL, timeout: 4 }, function (err, resp, data) {
-      if (err || !data) { finish(); return; }
+      if (err || !data) { apply(FALLBACK, "fallback"); return; }
       var spec = null;
       try { spec = JSON.parse(data); } catch (e) { spec = null; }
-      apply(spec);
+      apply(spec || FALLBACK, spec ? "kv" : "fallback");
     });
     // 规格接口拿不到时不能在 $done 之外干等，否则请求会挂到超时
-    setTimeout(function () { finish(); }, 4000);
-  } catch (e) { finish(); }
+    setTimeout(function () { finish(); }, 5000);
+  } catch (e) { apply(FALLBACK, "fallback"); }
 })();
 `;
 }
