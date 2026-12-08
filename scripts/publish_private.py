@@ -64,6 +64,7 @@ UPLOADS = [
     ("module-ads", "module-ads.conf", BASE_DIR / "dist" / "clash" / "module-ads.conf", "Clash 模块 · 高频去广告（油管/高德/小红书/闲鱼）", False),
     ("module-weibo", "module-weibo.conf", BASE_DIR / "dist" / "clash" / "module-weibo.conf", "Clash 模块 · 微博净化", False),
     ("module-bodian-qx", "module-bodian-qx.conf", BASE_DIR / "dist" / "clash" / "module-bodian-qx.conf", "Clash 模块 · 波点音乐（QX 兼容层）", False),
+    ("module-bodian-lite", "module-bodian-lite.conf", BASE_DIR / "dist" / "clash" / "module-bodian-lite.conf", "Clash 模块 · 波点音乐（极速版）", False),
     ("nodes-clash", "nodes.yaml", PRIVATE_DIR / "nodes.yaml", "节点订阅 · Clash provider", False),
     ("nodes-qx", "nodes.txt", PRIVATE_DIR / "nodes.txt", "节点订阅 · 全协议 base64 (HY2+SS)", False),
     ("surge", "surge.conf", SURGE_PROFILE, "Surge 完整配置", False),

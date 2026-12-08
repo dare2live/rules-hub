@@ -1326,7 +1326,7 @@ def _bodian_upstream_hosts():
 BODIAN_PLAY_PATTERN = r"^https?:\/\/[^\/]+\/api\/play\/music\/v2\/audioUrl"
 
 
-def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
+def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", lite=False):
     """生成 ProjectClash 原生语法的波点音乐模块（绕开 QX 兼容层）。
 
     官方模块语法见 https://clash.md/zh/guide/modules ：
@@ -1398,9 +1398,33 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
             hosts.append(h)
     hosts = ", ".join(hosts)
     play_script_url = f"{base_url}/qx/rewrites/bodian-play.v2.js"
+
+    if lite:
+        # 极速版：只留「决定会员标识 / 播放权限 / 下载」的接口。
+        #
+        # 为什么要单独出一个版本：176KB 混淆脚本单次执行 + 响应体缓冲要 1-2 秒，
+        # 而全量 pattern 覆盖了开屏弹窗、首页模块、banner、推荐流、热搜词等
+        # 七八个启动期请求。串起来就是真机上「进入 App 超级慢、VIP 图标要等
+        # 十几秒」。极速版把这些纯展示接口放行（不跑脚本），启动只剩一次慢调用。
+        #
+        # 代价写清楚：开屏广告、信息流广告会回来。要同时去广告就用完整版。
+        pattern = (
+            r"^https?:\/\/(?:bd-api|h5app|bodianyin|ab-bodian)\.kuwo\.cn\/"
+            r"(?:api\/ucenter\/users\/(?:pub|login)"
+            r"|api\/play\/music\/v2\/checkRight"
+            r"|api\/service\/music\/(?:info|download\/(?:info|config))"
+            r"|api\/service\/global\/config\/vipEnter"
+            r"|api\/pay\/(?:vip|sp|audition))"
+        )
+        title = "Rules Hub · 波点音乐（极速版）"
+        desc = "只解锁会员/播放权限，启动最快；开屏与信息流广告不处理"
+    else:
+        title = "Rules Hub · 波点音乐（ProjectClash 原生）"
+        desc = "官方 [Script] + [MITM] 语法；VIP 解锁 + 播放换直链（去语音广告）"
+
     text = (
-        "#!name=Rules Hub · 波点音乐（ProjectClash 原生）\n"
-        "#!desc=官方 [Script] + [MITM] 语法；VIP 解锁 + 播放换直链（去语音广告）\n"
+        f"#!name={title}\n"
+        f"#!desc={desc}\n"
         f"#!homepage={base_url}/\n"
         "\n"
         # 播放前插播的语音广告走 tmeadcomm.y.qq.com，返回空白 200 让播放器跳过。
@@ -2057,6 +2081,11 @@ def build_rewrites(config):
     # 分发只走 workers.dev 私有订阅（KV key `module` → module.conf），
     # CI 的 Prepare 阶段剔除 dist/clash/*.conf，Pages 上不留副本。
     build_projectclash_bodian_module(base_url, CLASH_DIST)
+    # 极速版：同一套宿主 / 播放脚本，只把大脚本的 pattern 收窄到会员相关接口。
+    # 用于对比「慢」到底是大脚本执行成本还是网络，两个模块装哪个都行，别同时装。
+    build_projectclash_bodian_module(
+        base_url, CLASH_DIST, filename="module-bodian-lite.conf", lite=True
+    )
     split_stats = build_projectclash_split_modules(config, base_url, CLASH_DIST, rw_dist)
     for fname, st in split_stats.items():
         print(

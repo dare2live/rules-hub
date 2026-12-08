@@ -23,6 +23,7 @@ const FILES = {
   "module-ads.conf": { key: "module-ads", type: "text/plain; charset=utf-8", label: "Clash 模块 · 高频去广告（油管/高德/小红书/闲鱼）" },
   "module-weibo.conf": { key: "module-weibo", type: "text/plain; charset=utf-8", label: "Clash 模块 · 微博净化" },
   "module-bodian-qx.conf": { key: "module-bodian-qx", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（QX 兼容层，脚本可发请求）" },
+  "module-bodian-lite.conf": { key: "module-bodian-lite", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（极速版，启动最快）" },
   "qx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "quantumultx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "shadowrocket.conf": { key: "shadowrocket", type: "text/plain; charset=utf-8", label: "Shadowrocket 完整配置" },
