@@ -99,7 +99,9 @@ const DBG_MAX_BYTES = 12000;
  */
 const DEFAULT_VIP_SPEC = {
   pub: {
-    userInfo: { isVip: 1, vipType: 1, payVipType: 1 },
+    // isVip=1 让徽章出现（实测有效），但颜色是灰的 —— 灰通常代表"非有效会员"，
+    // 因此层级字段按「更高的 vipType」再试一档，并把有效期全部推满。
+    userInfo: { isVip: 1, vipType: 2, payVipType: 2 },
     payInfo: {
       isVip: 1,
       isVipBoolean: true,
@@ -109,8 +111,8 @@ const DEFAULT_VIP_SPEC = {
       isCtVipBoolean: true,
       isCtPayVipBoolean: true,
       isActVipBoolean: true,
-      vipType: 1,
-      payVipType: 1,
+      vipType: 2,
+      payVipType: 2,
       expireDate: 4102444800000,
       payExpireDate: 4102444800000,
       bigExpireDate: 4102444800000,
@@ -151,6 +153,7 @@ function vipScript(origin, token) {
     if (u.indexOf("/checkRight") >= 0) return "checkRight";
     if (u.indexOf("/config/scene") >= 0) return "scene";
     if (u.indexOf("/service/music/info") >= 0) return "info";
+    if (u.indexOf("/audioUrl") >= 0) return "audioUrl";
     return "";
   }
 
@@ -187,7 +190,28 @@ function vipScript(origin, token) {
 
   function apply(spec, src) {
     var kind = kindOf(reqUrl);
-    if (!kind || !spec || !spec[kind]) { finish(); return; }
+    if (!kind) { finish(); return; }
+
+    // audioUrl 只观察不改写：VIP 歌播放失败到底是「权限没放开」还是
+    // 「这个接口返回了错误/广告地址」，只有拿到 VIP 歌的真实响应才能判断。
+    if (kind === "audioUrl") {
+      var raw = "";
+      try {
+        var ao = JSON.parse(body);
+        raw = "code=" + ao.code + ",respCode=" + (ao.data && ao.data.respCode)
+            + ",fmt=" + (ao.data && ao.data.format)
+            + ",dur=" + (ao.data && ao.data.duration)
+            + ",url=" + String((ao.data && (ao.data.audioHttpsUrl || ao.data.audioUrl)) || "").slice(0, 90);
+      } catch (e) { raw = "非JSON:" + String(body).slice(0, 80); }
+      try {
+        $httpClient.post({ url: TELE + kind, body: JSON.stringify({ k: kind, s: "observe", b: raw, a: raw }) },
+          function () { finish(); });
+        setTimeout(function () { finish(); }, 1200);
+      } catch (e) { finish(); }
+      return;
+    }
+
+    if (!spec || !spec[kind]) { finish(); return; }
     var obj;
     try { obj = JSON.parse(body); } catch (e) { finish(); return; }
     if (!obj || typeof obj !== "object") { finish(); return; }
@@ -222,7 +246,9 @@ function vipScript(origin, token) {
     var after = "";
     if (kind === "pub" && obj.data.userInfo) {
       after = "isVip=" + obj.data.userInfo.isVip
-            + ",isVipBool=" + (obj.data.payInfo ? obj.data.payInfo.isVipBoolean : "?");
+            + ",vipType=" + obj.data.userInfo.vipType
+            + ",isVipBool=" + (obj.data.payInfo ? obj.data.payInfo.isVipBoolean : "?")
+            + ",exp=" + (obj.data.payInfo ? obj.data.payInfo.expireDate : "?");
     } else if (kind === "checkRight") {
       after = "status=" + obj.data.status;
     } else if (kind === "scene") {
@@ -233,7 +259,7 @@ function vipScript(origin, token) {
     // 自检回传：确认脚本真的跑到了这个接口、规格真的取到了
     try {
       $httpClient.post(
-        { url: TELE, headers: { "content-type": "application/json" },
+        { url: TELE + kind, headers: { "content-type": "application/json" },
           body: JSON.stringify({ k: kind, s: src || "kv", b: before, a: after }) },
         function () { finish(out); }
       );

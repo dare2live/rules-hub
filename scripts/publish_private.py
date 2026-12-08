@@ -56,7 +56,7 @@ SURGE_PROFILE = (
 
 # 自研会员脚本的版本号：客户端按 URL 缓存脚本本体，改脚本逻辑就 +1。
 # 只改字段值不用动它（字段值在 KV 的 vip-spec 里）。
-VIP_SCRIPT_VER = "2"
+VIP_SCRIPT_VER = "3"
 
 # (KV key, 对外文件名, 本地文件, 说明, 是否必须存在)
 UPLOADS = [
@@ -472,7 +472,7 @@ def build_vip_module(domain, token):
     pattern = (
         "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/"
         "(?:ucenter\\/users\\/pub"
-        "|play\\/music\\/v2\\/checkRight"
+        "|play\\/music\\/v2\\/(?:checkRight|audioUrl)"
         "|service\\/global\\/config\\/scene"
         "|service\\/music\\/info)"
     )
@@ -483,6 +483,12 @@ def build_vip_module(domain, token):
         "#!name=Rules Hub · 波点会员（自研轻量脚本）",
         "#!desc=毫秒级解锁会员徽章、放开播放权限、关掉开屏；替代 176KB 混淆脚本，与「波点音乐」二选一",
         f"#!homepage={domain}/{token}/",
+        "",
+        # 开屏动画是 PAG 资源，从 bodianimgcdn 拉；接口层的 HotSplashOrPop
+        # 置 0 之后开屏仍在，说明真正的开关不在 scene 接口，直接在资源层拦。
+        # 只拦 /file/ 下的 PAG/图片素材，不影响专辑封面（走 img3/img4.kuwo.cn）。
+        "[URL Rewrite]",
+        "^https?:\\/\\/bodianimgcdn\\.kuwo\\.cn\\/file\\/ - reject",
         "",
         "[Script]",
         "波点会员 = type=http-response, "
