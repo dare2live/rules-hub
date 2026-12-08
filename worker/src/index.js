@@ -26,6 +26,7 @@ const FILES = {
   "module-bodian-lite.conf": { key: "module-bodian-lite", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（极速版，启动最快）" },
   "module-bodian-debug.conf": { key: "module-bodian-debug", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点调试（只回传报文，排障用）" },
   "module-bodian-play.conf": { key: "module-bodian-play", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点播放（换直链，去语音广告）" },
+  "module-bodian-vip.conf": { key: "module-bodian-vip", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点会员（自研轻量脚本，毫秒级）" },
   "qx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "quantumultx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "shadowrocket.conf": { key: "shadowrocket", type: "text/plain; charset=utf-8", label: "Shadowrocket 完整配置" },
@@ -83,6 +84,114 @@ async function recordProbe(kv, name, request) {
 const DBG_KEEP = 40;
 const DBG_GAP_MS = 700;
 const DBG_MAX_BYTES = 12000;
+
+/**
+ * 自研会员脚本的默认规格（KV 键 vip-spec 未写入时用它兜底）。
+ *
+ * 字段全部来自 2026-12-08 真机抓到的服务端原始响应，不是猜的：
+ *   /api/ucenter/users/pub/<uid>  ->  data.userInfo.isVip / vipType
+ *                                    data.payInfo.isVip / isVipBoolean / *ExpireDate
+ *   /api/play/music/v2/checkRight ->  data.status（7 = 需要会员，1 = 可播）
+ *   /api/service/global/config/scene -> data.HotSplashOrPop（开屏弹窗开关）
+ *
+ * 为什么要做成「规格 + 脚本」两层：规格放 KV，改字段值不用动脚本、
+ * 不用让设备重装模块，我这边写一次 KV 就生效。
+ */
+const DEFAULT_VIP_SPEC = {
+  pub: {
+    userInfo: { isVip: 1, vipType: 1, payVipType: 1 },
+    payInfo: {
+      isVip: 1,
+      isVipBoolean: true,
+      isPayVipBoolean: true,
+      isBigVipBoolean: true,
+      isBigPayVipBoolean: true,
+      isCtVipBoolean: true,
+      isCtPayVipBoolean: true,
+      isActVipBoolean: true,
+      vipType: 1,
+      payVipType: 1,
+      expireDate: 4102444800000,
+      payExpireDate: 4102444800000,
+      bigExpireDate: 4102444800000,
+      bigPayExpireDate: 4102444800000,
+      ctExpireDate: 4102444800000,
+      actExpireDate: 4102444800000,
+    },
+  },
+  checkRight: { status: 1 },
+  scene: { HotSplashOrPop: 0 },
+};
+
+/**
+ * 动态下发自研会员脚本。
+ *
+ * 和 debugScript 一样必须由 Worker 下发：脚本要回取规格，地址含口令。
+ * 脚本本体不含业务字段值，字段值在 /vip-spec.json 里，方便热调。
+ */
+function vipScript(origin, token) {
+  const specUrl = `${origin}/${token}/vip-spec.json`;
+  return `/*
+ * 波点音乐 · 自研会员脚本（替代 176KB 混淆脚本）
+ * 只做三件事：会员标识、播放权限、开屏开关。执行是毫秒级。
+ */
+(function () {
+  var SPEC_URL = ${JSON.stringify(specUrl)};
+  var reqUrl = ($request && $request.url) || "";
+  var body = ($response && $response.body) || "";
+
+  function kindOf(u) {
+    if (u.indexOf("/users/pub") >= 0) return "pub";
+    if (u.indexOf("/checkRight") >= 0) return "checkRight";
+    if (u.indexOf("/config/scene") >= 0) return "scene";
+    return "";
+  }
+
+  var finished = false;
+  function finish(opt) {
+    if (finished) return;
+    finished = true;
+    $done(opt || {});
+  }
+
+  function merge(dst, patch) {
+    for (var k in patch) {
+      var v = patch[k];
+      if (v && typeof v === "object" && !Array.isArray(v)
+          && dst[k] && typeof dst[k] === "object") {
+        merge(dst[k], v);
+      } else {
+        dst[k] = v;
+      }
+    }
+  }
+
+  function apply(spec) {
+    var kind = kindOf(reqUrl);
+    if (!kind || !spec || !spec[kind]) { finish(); return; }
+    var obj;
+    try { obj = JSON.parse(body); } catch (e) { finish(); return; }
+    if (!obj || typeof obj !== "object") { finish(); return; }
+    if (!obj.data || typeof obj.data !== "object") obj.data = {};
+    merge(obj.data, spec[kind]);
+    finish({ body: JSON.stringify(obj) });
+  }
+
+  if (typeof $httpClient === "undefined") { finish(); return; }
+
+  try {
+    $httpClient.get({ url: SPEC_URL, timeout: 4 }, function (err, resp, data) {
+      if (err || !data) { finish(); return; }
+      var spec = null;
+      try { spec = JSON.parse(data); } catch (e) { spec = null; }
+      apply(spec);
+    });
+    // 规格接口拿不到时不能在 $done 之外干等，否则请求会挂到超时
+    setTimeout(function () { finish(); }, 4000);
+  } catch (e) { finish(); }
+})();
+`;
+}
 
 /**
  * 真机报文回传（仅排障用）
@@ -291,6 +400,21 @@ export default {
     if (segs[1] === "dbg-script.js") {
       return new Response(debugScript(url.origin, token), {
         headers: { ...NO_STORE, "content-type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    // /<token>/vip-script.js  ->  动态下发自研会员脚本
+    if (segs[1] === "vip-script.js") {
+      return new Response(vipScript(url.origin, token), {
+        headers: { ...NO_STORE, "content-type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    // /<token>/vip-spec.json  ->  会员字段规格（改这里即可热调，不用重装模块）
+    if (segs[1] === "vip-spec.json") {
+      const raw = (await kv.get("vip-spec")) || JSON.stringify(DEFAULT_VIP_SPEC);
+      return new Response(raw + "\n", {
+        headers: { ...NO_STORE, "content-type": "application/json; charset=utf-8" },
       });
     }
 

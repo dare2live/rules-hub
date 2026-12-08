@@ -67,6 +67,7 @@ UPLOADS = [
     ("module-bodian-lite", "module-bodian-lite.conf", BASE_DIR / "dist" / "clash" / "module-bodian-lite.conf", "Clash 模块 · 波点音乐（极速版）", False),
     ("module-bodian-debug", "module-bodian-debug.conf", BASE_DIR / "dist" / "clash" / "module-bodian-debug.conf", "Clash 模块 · 波点调试（只回传报文）", False),
     ("module-bodian-play", "module-bodian-play.conf", BASE_DIR / "dist" / "clash" / "module-bodian-play.conf", "Clash 模块 · 波点播放（换直链）", False),
+    ("module-bodian-vip", "module-bodian-vip.conf", BASE_DIR / "dist" / "clash" / "module-bodian-vip.conf", "Clash 模块 · 波点会员（自研轻量）", False),
     ("nodes-clash", "nodes.yaml", PRIVATE_DIR / "nodes.yaml", "节点订阅 · Clash provider", False),
     ("nodes-qx", "nodes.txt", PRIVATE_DIR / "nodes.txt", "节点订阅 · 全协议 base64 (HY2+SS)", False),
     ("surge", "surge.conf", SURGE_PROFILE, "Surge 完整配置", False),
@@ -455,6 +456,41 @@ def _print_versions(versions):
             v["id"], v.get("created_at", "")[:24], v.get("file_count", 0), v.get("note", "")))
 
 
+def build_vip_module(domain, token):
+    """生成「波点会员」自研模块：一条毫秒级脚本，替代 176KB 混淆脚本。
+
+    脚本从 Worker 下发（含口令，不能放 Pages），字段规格另存 KV 的 vip-spec，
+    所以调字段值不需要设备重装模块。
+
+    只圈三个接口，和「波点音乐」大脚本的 pattern 重叠 —— 两者不要同时开，
+    否则同一个响应会被两条脚本先后改写，结果取决于注册顺序。
+    """
+    pattern = (
+        "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/"
+        "(?:ucenter\\/users\\/pub"
+        "|play\\/music\\/v2\\/checkRight"
+        "|service\\/global\\/config\\/scene)"
+    )
+    text = "\n".join([
+        "#!name=Rules Hub · 波点会员（自研轻量脚本）",
+        "#!desc=毫秒级解锁会员徽章、放开播放权限、关掉开屏；替代 176KB 混淆脚本，与「波点音乐」二选一",
+        f"#!homepage={domain}/{token}/",
+        "",
+        "[Script]",
+        "波点会员 = type=http-response, "
+        f"pattern={pattern}, "
+        f"requires-body=true, timeout=8, script-path={domain}/{token}/vip-script.js",
+        "",
+        "[MITM]",
+        "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn",
+        "",
+    ])
+    out = BASE_DIR / "dist" / "clash" / "module-bodian-vip.conf"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
 def build_debug_module(domain, token):
     """生成「波点调试」临时模块：只把 audioUrl 接口的原始响应体回传给 Worker。
 
@@ -579,8 +615,9 @@ def main():
     # 排障模块依赖口令，只能在这里生成；生成失败不影响其它文件推送。
     try:
         build_debug_module(domain, token)
+        build_vip_module(domain, token)
     except OSError as exc:
-        print(f"⚠️  波点调试模块生成失败: {exc}")
+        print(f"⚠️  波点排障/自研模块生成失败: {exc}")
     for key, fname, path, label, required in UPLOADS:
         if not path.exists():
             if required:
