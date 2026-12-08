@@ -332,10 +332,13 @@ function debugScript(origin, token) {
   var rec = { u: reqUrl, s: status, b: String(body).slice(0, 8000) };
   var payload = JSON.stringify(rec);
 
-  // 按 URL 末段分组（pub / checkRight / info / audioUrl …），
-  // 这样一次复现就能把多个接口的报文分开存，读回时一眼能对上。
-  var tail = reqUrl.split("?")[0].split("/").pop() || "x";
-  var name = tail.replace(/[^\\w.-]/g, "").slice(0, 20) || "x";
+  // 用「路径末段 + 路径哈希」做分组名：广域采集时不同接口不会挤进同一个桶，
+  // 也就不会被服务端 700ms 去重窗口吞掉。
+  var path = reqUrl.split("?")[0];
+  var tail = path.split("/").pop() || "x";
+  var h = 5381;
+  for (var i = 0; i < path.length; i++) h = ((h * 33) ^ path.charCodeAt(i)) >>> 0;
+  var name = (tail.replace(/[^\\w.-]/g, "").slice(0, 14) || "x") + "-" + h.toString(16).slice(0, 6);
 
   // $done 必须等上报回调回来再调：Clash 在 $done 之后会销毁脚本上下文，
   // 先 $done 再发请求的话，请求会连同回调一起被丢掉（这是"装了没数据"的经典坑）。

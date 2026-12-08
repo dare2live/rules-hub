@@ -516,20 +516,20 @@ def build_debug_module(domain, token):
       两者不重叠，装在一起也不会出现「两个脚本抢同一个响应」的未定义行为。
     """
     script_url = f"{domain}/{token}/dbg-script.js"
-    # 一次复现就把「会员标识 / 播放权限 / 开屏弹窗 / 广告配置 / 歌曲信息」
-    # 五个关键接口的**服务端原始响应**都采回来，用于自研轻量脚本替代
-    # 176KB 混淆脚本（它单次执行要 9 秒，是 VIP 徽章迟迟不出的唯一原因）。
+    # 一次复现把冷启动 + 点播的全链路抓下来：
+    #   - audioUrl 的**完整请求 URL**（含 token / freeSign / sign），用来本地重放
+    #     验证到底哪个参数决定 20018，这是"QX 能完整播"唯一可能的差异点；
+    #   - 开屏素材到底从哪个域拉（gdt / bodianimgcdn / l.qq.com 都圈进来）。
+    # 本脚本只观察不改写（$done({}) 放行），装两个模块也不会互相干扰。
     pattern = (
-        "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/"
-        "(?:ucenter\\/users\\/(?:pub|login)"
-        "|play\\/music\\/v2\\/(?:audioUrl|checkRight)"
-        "|popup\\/start\\/info"
-        "|service\\/(?:global\\/config\\/(?:scene|vipEnter)|music\\/info)"
-        "|advert\\/free\\/config)"
+        "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/"
+        "|^https?:\\/\\/bodianimgcdn\\.kuwo\\.cn\\/"
+        "|^https?:\\/\\/us\\.l\\.qq\\.com\\/"
+        "|^https?:\\/\\/xs\\.gdt\\.qq\\.com\\/"
     )
     text = "\n".join([
         "#!name=Rules Hub · 波点调试（采集原始报文，不改响应）",
-        "#!desc=排障专用：把会员/播放/开屏等接口的服务端原始响应回传 Worker；采集期间请先停用「波点音乐」模块",
+        "#!desc=排障专用：采集冷启动与点播全链路报文（含完整请求 URL），只观察不改写",
         f"#!homepage={domain}/{token}/",
         "",
         "[Script]",
@@ -538,7 +538,8 @@ def build_debug_module(domain, token):
         f"requires-body=true, timeout=10, script-path={script_url}",
         "",
         "[MITM]",
-        "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn",
+        "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, "
+        "ab-bodian.kuwo.cn, bodianimgcdn.kuwo.cn, us.l.qq.com, xs.gdt.qq.com",
         "",
     ])
     out = BASE_DIR / "dist" / "clash" / "module-bodian-debug.conf"
