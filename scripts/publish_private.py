@@ -70,8 +70,6 @@ UPLOADS = [
     ("module-bodian-qx", "module-bodian-qx.conf", BASE_DIR / "dist" / "clash" / "module-bodian-qx.conf", "Clash 模块 · 波点音乐（QX 兼容层）", False),
     ("module-bodian-lite", "module-bodian-lite.conf", BASE_DIR / "dist" / "clash" / "module-bodian-lite.conf", "Clash 模块 · 波点音乐（极速版）", False),
     ("module-bodian-debug", "module-bodian-debug.conf", BASE_DIR / "dist" / "clash" / "module-bodian-debug.conf", "Clash 模块 · 波点调试（只回传报文）", False),
-    ("module-bodian-play", "module-bodian-play.conf", BASE_DIR / "dist" / "clash" / "module-bodian-play.conf", "Clash 模块 · 波点播放（换直链）", False),
-    ("module-bodian-vip", "module-bodian-vip.conf", BASE_DIR / "dist" / "clash" / "module-bodian-vip.conf", "Clash 模块 · 波点会员（自研轻量）", False),
     ("nodes-clash", "nodes.yaml", PRIVATE_DIR / "nodes.yaml", "节点订阅 · Clash provider", False),
     ("nodes-qx", "nodes.txt", PRIVATE_DIR / "nodes.txt", "节点订阅 · 全协议 base64 (HY2+SS)", False),
     ("surge", "surge.conf", SURGE_PROFILE, "Surge 完整配置", False),

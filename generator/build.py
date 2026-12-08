@@ -1418,7 +1418,7 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         desc = "只解锁会员与播放权限，启动最快；开屏与信息流广告不处理"
     else:
         title = "Rules Hub · 波点音乐（ProjectClash 原生）"
-        desc = "官方 [Script] + [MITM] 语法；VIP 解锁（播放换直链见「波点播放」模块）"
+        desc = "官方 [Script] + [MITM] 语法；VIP 解锁 + 开屏广告拦截"
 
     text = (
         f"#!name={title}\n"
@@ -1430,6 +1430,15 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         # [Map Local]，不依赖脚本版本，也不占脚本执行时间。
         "[Map Local]\n"
         "^https?:\\/\\/tmeadcomm.y.qq.com\\/ data-type=text data=\" \" status-code=200\n"
+        "\n"
+        # 开屏广告：接口层（scene.HotSplashOrPop）置 0 实测无效，说明开屏不是
+        # 那个字段控制的。波点的开屏素材来自腾讯广告（广点通 gdt.qq.com 的
+        # style_factory 模板 + us.l.qq.com/exapp 的投放配置），直接在 URL 层
+        # reject 掉投放请求，开屏就没有素材可用。
+        # 只拦广告投放域，不影响播放与接口。
+        "[URL Rewrite]\n"
+        "^https?:\\/\\/[^\\/]*gdt\\.qq\\.com\\/ - reject\n"
+        "^https?:\\/\\/us\\.l\\.qq\\.com\\/exapp - reject\n"
         "\n"
         "[Script]\n"
         # timeout 必须留 30s：脚本正文第 30 行有作者注释
