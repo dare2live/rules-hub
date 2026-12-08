@@ -65,6 +65,8 @@ UPLOADS = [
     ("module-weibo", "module-weibo.conf", BASE_DIR / "dist" / "clash" / "module-weibo.conf", "Clash 模块 · 微博净化", False),
     ("module-bodian-qx", "module-bodian-qx.conf", BASE_DIR / "dist" / "clash" / "module-bodian-qx.conf", "Clash 模块 · 波点音乐（QX 兼容层）", False),
     ("module-bodian-lite", "module-bodian-lite.conf", BASE_DIR / "dist" / "clash" / "module-bodian-lite.conf", "Clash 模块 · 波点音乐（极速版）", False),
+    ("module-bodian-debug", "module-bodian-debug.conf", BASE_DIR / "dist" / "clash" / "module-bodian-debug.conf", "Clash 模块 · 波点调试（只回传报文）", False),
+    ("module-bodian-play", "module-bodian-play.conf", BASE_DIR / "dist" / "clash" / "module-bodian-play.conf", "Clash 模块 · 波点播放（换直链）", False),
     ("nodes-clash", "nodes.yaml", PRIVATE_DIR / "nodes.yaml", "节点订阅 · Clash provider", False),
     ("nodes-qx", "nodes.txt", PRIVATE_DIR / "nodes.txt", "节点订阅 · 全协议 base64 (HY2+SS)", False),
     ("surge", "surge.conf", SURGE_PROFILE, "Surge 完整配置", False),
@@ -453,6 +455,39 @@ def _print_versions(versions):
             v["id"], v.get("created_at", "")[:24], v.get("file_count", 0), v.get("note", "")))
 
 
+def build_debug_module(domain, token):
+    """生成「波点调试」临时模块：只把 audioUrl 接口的原始响应体回传给 Worker。
+
+    为什么由发布脚本生成而不是 build.py：
+      排障脚本必须知道上报地址，而地址里含口令。把脚本放 Pages 等于公开口令，
+      所以脚本只从 Worker 的 token 路径下发（/dbg-script.js），口令内联在里面。
+      只有持有口令的发布流程才能拼出这个 URL。
+
+    为什么 pattern 只圈 audioUrl：
+      会员那部分由「波点音乐」模块的大脚本负责，它现在已经不含 audioUrl，
+      两者不重叠，装在一起也不会出现「两个脚本抢同一个响应」的未定义行为。
+    """
+    script_url = f"{domain}/{token}/dbg-script.js"
+    text = "\n".join([
+        "#!name=Rules Hub · 波点调试（只回传报文，不改响应）",
+        "#!desc=排障专用：把 audioUrl 接口的原始响应体回传到 Worker；装完点一首歌即可，不用做别的",
+        f"#!homepage={domain}/{token}/",
+        "",
+        "[Script]",
+        "波点调试 = type=http-response, "
+        "pattern=^https?:\\/\\/[^\\/]+\\/api\\/play\\/music\\/v2\\/audioUrl, "
+        f"requires-body=true, timeout=10, script-path={script_url}",
+        "",
+        "[MITM]",
+        "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn",
+        "",
+    ])
+    out = BASE_DIR / "dist" / "clash" / "module-bodian-debug.conf"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--show", action="store_true", help="只打印口令与链接")
@@ -530,6 +565,11 @@ def main():
 
     rows = []
     failed = 0
+    # 排障模块依赖口令，只能在这里生成；生成失败不影响其它文件推送。
+    try:
+        build_debug_module(domain, token)
+    except OSError as exc:
+        print(f"⚠️  波点调试模块生成失败: {exc}")
     for key, fname, path, label, required in UPLOADS:
         if not path.exists():
             if required:

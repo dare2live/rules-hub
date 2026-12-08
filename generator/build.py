@@ -1397,8 +1397,6 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         if h not in hosts:
             hosts.append(h)
     hosts = ", ".join(hosts)
-    play_script_url = f"{base_url}/qx/rewrites/bodian-play.v2.js"
-
     if lite:
         # 极速版：只留「决定会员标识 / 播放权限 / 下载」的接口。
         #
@@ -1417,10 +1415,10 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
             r"|api\/pay\/(?:vip|sp|audition))"
         )
         title = "Rules Hub · 波点音乐（极速版）"
-        desc = "只解锁会员/播放权限，启动最快；开屏与信息流广告不处理"
+        desc = "只解锁会员与播放权限，启动最快；开屏与信息流广告不处理"
     else:
         title = "Rules Hub · 波点音乐（ProjectClash 原生）"
-        desc = "官方 [Script] + [MITM] 语法；VIP 解锁 + 播放换直链（去语音广告）"
+        desc = "官方 [Script] + [MITM] 语法；VIP 解锁（播放换直链见「波点播放」模块）"
 
     text = (
         f"#!name={title}\n"
@@ -1441,15 +1439,41 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         # 改成 10s 后 VIP 直接不解锁）。
         f"波点音乐 = type=http-response, pattern={pattern}, requires-body=true, "
         f"timeout=30, script-path={script_url}\n"
-        # 播放地址单独一条小脚本：只在 /api/play/music/v2/audioUrl 上跑，
-        # 体积 5KB，毫秒级返回，不再被大脚本的十几秒拖住。
-        # timeout 给 10s：它内部要串一次酷我 mobi 接口，网络差时 5s 不够，
-        # 超时会让请求原样放行（= 又播广告语音），所以留出余量。
-        f"波点播放 = type=http-response, pattern={BODIAN_PLAY_PATTERN}, "
-        f"requires-body=true, timeout=10, script-path={play_script_url}\n"
         "\n"
         "[MITM]\n"
         f"hostname = %APPEND% {hosts}\n"
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / filename).write_text(text, encoding="utf-8")
+
+
+def build_projectclash_bodian_play_module(base_url, out_dir, filename="module-bodian-play.conf"):
+    """生成「波点播放」独立模块：只挂一条 5KB 小脚本，接管 audioUrl。
+
+    为什么必须独立成一个模块，而不是塞进「波点音乐」模块的 [Script] 段：
+
+      2026-12-08 真机实测 —— 把两条脚本放进同一个模块后，VIP 直接不解锁，
+      而 App 启动反而变快了。这两个现象同时出现只有一个解释：大脚本根本没跑。
+      也就是说该客户端（Clash for iOS）在模块的 [Script] 段里只保留/只运行了
+      最后一条脚本，前面那条被覆盖。
+
+      所以这里改成「一个模块一条脚本」，靠多个模块组合能力，不赌同段多条的
+      注册顺序。pattern 也只圈 audioUrl —— 大脚本已经不含 audioUrl，
+      两个模块同时装不会抢同一个响应。
+    """
+    script_url = f"{base_url}/qx/rewrites/bodian-play.v2.js"
+    text = (
+        "#!name=Rules Hub · 波点播放（换直链，去语音广告）\n"
+        "#!desc=只接管 /api/play/music/v2/audioUrl：用 rid 换酷我签名直链，替换广告语音\n"
+        f"#!homepage={base_url}/\n"
+        "\n"
+        "[Script]\n"
+        # 10s：内部要串一次酷我 mobi 接口，5s 在网络差时不够，超时会原样放行。
+        f"波点播放 = type=http-response, pattern={BODIAN_PLAY_PATTERN}, "
+        f"requires-body=true, timeout=10, script-path={script_url}\n"
+        "\n"
+        "[MITM]\n"
+        "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / filename).write_text(text, encoding="utf-8")
@@ -2086,6 +2110,8 @@ def build_rewrites(config):
     build_projectclash_bodian_module(
         base_url, CLASH_DIST, filename="module-bodian-lite.conf", lite=True
     )
+    # 播放换直链单独一个模块：一个模块只放一条脚本（见该函数注释里的实测结论）。
+    build_projectclash_bodian_play_module(base_url, CLASH_DIST)
     split_stats = build_projectclash_split_modules(config, base_url, CLASH_DIST, rw_dist)
     for fname, st in split_stats.items():
         print(

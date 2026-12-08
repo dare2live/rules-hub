@@ -24,6 +24,8 @@ const FILES = {
   "module-weibo.conf": { key: "module-weibo", type: "text/plain; charset=utf-8", label: "Clash 模块 · 微博净化" },
   "module-bodian-qx.conf": { key: "module-bodian-qx", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（QX 兼容层，脚本可发请求）" },
   "module-bodian-lite.conf": { key: "module-bodian-lite", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（极速版，启动最快）" },
+  "module-bodian-debug.conf": { key: "module-bodian-debug", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点调试（只回传报文，排障用）" },
+  "module-bodian-play.conf": { key: "module-bodian-play", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点播放（换直链，去语音广告）" },
   "qx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "quantumultx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "shadowrocket.conf": { key: "shadowrocket", type: "text/plain; charset=utf-8", label: "Shadowrocket 完整配置" },
@@ -76,6 +78,89 @@ async function recordProbe(kv, name, request) {
   });
   log[name] = hits.slice(-PROBE_KEEP);
   await kv.put("__probe", JSON.stringify(log));
+}
+
+const DBG_KEEP = 40;
+const DBG_GAP_MS = 700;
+const DBG_MAX_BYTES = 12000;
+
+/**
+ * 真机报文回传（仅排障用）
+ *
+ * 为什么需要它：iOS 上没法 attach 进程，Clash 的日志又会丢行（实测 dropped 97
+ * lines）。把脚本放在设备侧、把「原始 URL + 响应体」POST 回 Worker 落 KV，就能
+ * 拿到未经任何改写的真实报文 —— 不用装 mitmproxy、不用改 Wi-Fi 代理、
+ * 不用再靠改字节和猜。
+ *
+ * 同一 name 700ms 内只记一条：脚本被并发执行时会刷爆 KV 写入额度。
+ */
+async function recordDebug(kv, name, payload) {
+  const now = Date.now();
+  let log = {};
+  try {
+    log = JSON.parse((await kv.get("__dbg")) || "{}") || {};
+  } catch {
+    log = {};
+  }
+  const arr = Array.isArray(log[name]) ? log[name] : [];
+  const last = arr.length ? Number(arr[arr.length - 1].t) || 0 : 0;
+  if (now - last < DBG_GAP_MS) return;
+  arr.push({ t: now, d: String(payload).slice(0, DBG_MAX_BYTES) });
+  log[name] = arr.slice(-DBG_KEEP);
+  await kv.put("__dbg", JSON.stringify(log));
+}
+
+/**
+ * 动态下发排障脚本。
+ *
+ * 关键点：脚本要 POST 回 Worker，就必须知道自己的上报地址，而地址里含口令。
+ * 把脚本托管在 Pages 上等于把口令公开，所以脚本只从 Worker 的 token 路径下发，
+ * 口令在生成时内联进去 —— 能拿到模块 URL 的人本来就有口令，不新增泄露面。
+ */
+function debugScript(origin, token) {
+  const sink = `${origin}/${token}/dbg/`;
+  return `/*
+ * 波点音乐 · 真机报文回传（只读，不改任何响应）
+ * 由 Worker 动态生成，口令已内联，请勿外传。
+ */
+(function () {
+  var SINK = ${JSON.stringify(sink)};
+  var reqUrl = ($request && $request.url) || "";
+  var body = ($response && $response.body) || "";
+  var status = ($response && $response.status) || 0;
+  var rec = { u: reqUrl, s: status, b: String(body).slice(0, 8000) };
+  var payload = JSON.stringify(rec);
+
+  // $done 必须等上报回调回来再调：Clash 在 $done 之后会销毁脚本上下文，
+  // 先 $done 再发请求的话，请求会连同回调一起被丢掉（这是"装了没数据"的经典坑）。
+  // 同时留 3 秒兜底，避免上报卡住把播放拖死。
+  var finished = false;
+  function finish() {
+    if (finished) return;
+    finished = true;
+    $done({});
+  }
+
+  if (typeof $httpClient === "undefined") { finish(); return; }
+
+  try {
+    $httpClient.post(
+      { url: SINK + "audio", headers: { "content-type": "application/json" }, body: payload },
+      function (err) {
+        if (!err) { finish(); return; }
+        // 部分内核只有 get，退化成查询串（截断到 1500 字符，防 URL 过长被拒）
+        try {
+          $httpClient.get(
+            { url: SINK + "audio-g?v=" + encodeURIComponent(payload.slice(0, 1500)) },
+            function () { finish(); }
+          );
+        } catch (e) { finish(); }
+      }
+    );
+    setTimeout(finish, 3000);
+  } catch (e) { finish(); }
+})();
+`;
 }
 
 function notFound() {
@@ -142,8 +227,11 @@ function indexPage(origin, token, available) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const segs = url.pathname.split("/").filter(Boolean);
 
-    if (request.method !== "GET" && request.method !== "HEAD") {
+    // /<token>/dbg/<name> 需要 POST 上报报文，其余一律只读。
+    const isDbgPost = segs[1] === "dbg" && request.method === "POST";
+    if (!isDbgPost && request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed\n", {
         status: 405,
         headers: { ...NO_STORE, allow: "GET, HEAD", "content-type": "text/plain; charset=utf-8" },
@@ -157,8 +245,6 @@ export default {
         headers: { ...NO_STORE, "content-type": "text/plain; charset=utf-8" },
       });
     }
-
-    const segs = url.pathname.split("/").filter(Boolean);
 
     // 口令本身就是唯一凭据。没配口令时一律 404，不给"未配置"的探测信号。
     const token = ((await kv.get("__token")) || "").trim();
@@ -193,6 +279,44 @@ export default {
       const raw = (await kv.get("__probe")) || "{}";
       return new Response(raw + "\n", {
         headers: { ...NO_STORE, "content-type": "application/json; charset=utf-8" },
+      });
+    }
+
+    // /<token>/dbg-script.js  ->  动态下发排障脚本（口令内联在脚本里）
+    if (segs[1] === "dbg-script.js") {
+      return new Response(debugScript(url.origin, token), {
+        headers: { ...NO_STORE, "content-type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    // /<token>/dbg/<name>  ->  设备侧上报报文
+    if (segs[1] === "dbg" && segs.length >= 3) {
+      const name = segs[2].replace(/[^\w.-]/g, "").slice(0, 24) || "default";
+      let payload = "";
+      if (request.method === "POST") {
+        payload = await request.text();
+      } else {
+        payload = url.searchParams.get("d") || "";
+      }
+      if (payload) await recordDebug(kv, name, payload);
+      return new Response("ok\n", {
+        headers: { ...NO_STORE, "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+
+    // /<token>/dbg-log  ->  读回报文
+    if (segs[1] === "dbg-log") {
+      const raw = (await kv.get("__dbg")) || "{}";
+      return new Response(raw + "\n", {
+        headers: { ...NO_STORE, "content-type": "application/json; charset=utf-8" },
+      });
+    }
+
+    // /<token>/dbg-reset  ->  清空报文（排障前先清，避免旧数据混淆）
+    if (segs[1] === "dbg-reset") {
+      await kv.delete("__dbg");
+      return new Response("cleared\n", {
+        headers: { ...NO_STORE, "content-type": "text/plain; charset=utf-8" },
       });
     }
 
