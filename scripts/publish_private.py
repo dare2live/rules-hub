@@ -468,14 +468,25 @@ def build_debug_module(domain, token):
       两者不重叠，装在一起也不会出现「两个脚本抢同一个响应」的未定义行为。
     """
     script_url = f"{domain}/{token}/dbg-script.js"
+    # 一次复现就把「会员标识 / 播放权限 / 开屏弹窗 / 广告配置 / 歌曲信息」
+    # 五个关键接口的**服务端原始响应**都采回来，用于自研轻量脚本替代
+    # 176KB 混淆脚本（它单次执行要 9 秒，是 VIP 徽章迟迟不出的唯一原因）。
+    pattern = (
+        "^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/"
+        "(?:ucenter\\/users\\/(?:pub|login)"
+        "|play\\/music\\/v2\\/(?:audioUrl|checkRight)"
+        "|popup\\/start\\/info"
+        "|service\\/(?:global\\/config\\/(?:scene|vipEnter)|music\\/info)"
+        "|advert\\/free\\/config)"
+    )
     text = "\n".join([
-        "#!name=Rules Hub · 波点调试（只回传报文，不改响应）",
-        "#!desc=排障专用：把 audioUrl 接口的原始响应体回传到 Worker；装完点一首歌即可，不用做别的",
+        "#!name=Rules Hub · 波点调试（采集原始报文，不改响应）",
+        "#!desc=排障专用：把会员/播放/开屏等接口的服务端原始响应回传 Worker；采集期间请先停用「波点音乐」模块",
         f"#!homepage={domain}/{token}/",
         "",
         "[Script]",
         "波点调试 = type=http-response, "
-        "pattern=^https?:\\/\\/[^\\/]+\\/api\\/play\\/music\\/v2\\/audioUrl, "
+        f"pattern={pattern}, "
         f"requires-body=true, timeout=10, script-path={script_url}",
         "",
         "[MITM]",

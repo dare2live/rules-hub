@@ -131,6 +131,11 @@ function debugScript(origin, token) {
   var rec = { u: reqUrl, s: status, b: String(body).slice(0, 8000) };
   var payload = JSON.stringify(rec);
 
+  // 按 URL 末段分组（pub / checkRight / info / audioUrl …），
+  // 这样一次复现就能把多个接口的报文分开存，读回时一眼能对上。
+  var tail = reqUrl.split("?")[0].split("/").pop() || "x";
+  var name = tail.replace(/[^\\w.-]/g, "").slice(0, 20) || "x";
+
   // $done 必须等上报回调回来再调：Clash 在 $done 之后会销毁脚本上下文，
   // 先 $done 再发请求的话，请求会连同回调一起被丢掉（这是"装了没数据"的经典坑）。
   // 同时留 3 秒兜底，避免上报卡住把播放拖死。
@@ -145,19 +150,19 @@ function debugScript(origin, token) {
 
   try {
     $httpClient.post(
-      { url: SINK + "audio", headers: { "content-type": "application/json" }, body: payload },
+      { url: SINK + name, headers: { "content-type": "application/json" }, body: payload },
       function (err) {
         if (!err) { finish(); return; }
         // 部分内核只有 get，退化成查询串（截断到 1500 字符，防 URL 过长被拒）
         try {
           $httpClient.get(
-            { url: SINK + "audio-g?v=" + encodeURIComponent(payload.slice(0, 1500)) },
+            { url: SINK + name + "-g?v=" + encodeURIComponent(payload.slice(0, 1500)) },
             function () { finish(); }
           );
         } catch (e) { finish(); }
       }
     );
-    setTimeout(finish, 3000);
+    setTimeout(finish, 1500);
   } catch (e) { finish(); }
 })();
 `;
