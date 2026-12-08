@@ -12,6 +12,8 @@ Generates:
 import os
 import sys
 import re
+import ast
+import json
 import time
 import base64
 import hashlib
@@ -150,7 +152,9 @@ def mitm_allowed(host):
     h = (host or "").strip().lower()
     if not h or h in MITM_DENY_EXACT:
         return False
-    bare = h.lstrip("*.")
+    # `*` / `?` 可能出现在任意位置（Clash 的 hostname 是通配符模式），
+    # 比对 deny 清单前先把通配符全部抹掉，否则 `p*.meituan.net` 会绕过整域封禁。
+    bare = re.sub(r"[*?]", "", h).lstrip(".")
     if not bare or bare in MITM_DENY_EXACT:
         return False
     return not any(bare == sfx or bare.endswith("." + sfx) for sfx in MITM_DENY_SUFFIX)
@@ -164,9 +168,44 @@ def normalize_mitm_token(h):
         "*.xmcdn.*": "*.xmcdn.com",
         "*.xima*.*": "*.ximalaya.com",
         "*.flyert.*": "*.flyert.com",
+        "*spclient.spotify.com": "*-spclient.spotify.com",
         "api-access.pangolin-sdk-toutiao.*com": "api-access.pangolin-sdk-toutiao.com",
     }.get(h, h)
     return h
+
+
+def is_valid_clash_mitm_host(h):
+    """校验 hostname 条目是否符合 Clash 的 [MITM] 语法。
+
+    Clash 的 hostname 是**通配符模式列表**，不是域名列表：
+      - `*` 与 `?` 允许出现在任意位置（`*.a.com` / `*1rtb.net` /
+        `p*.meituan.net` / `*-spclient.spotify.com` 全部合法）；
+      - 支持 `IP`、`IP:port`、`[IPv6]:port`，端口由 ModuleHostList 自行拆分。
+
+    所以这里**不做规范化**（早期版本要求必须以 `*.` 开头、且最多一个 `*`，
+    把一批上游合法条目误杀，导致对应重写规则在 Clash 上永远不生效）。
+    只挡三类会真正搞坏整行的输入：
+      1) 空值、含空白 / 逗号 / 分号（会把 hostname 列表截断）；
+      2) 非法字符（QX 正则残留、引号等）；
+      3) 命中 config/mitm.yaml 的 deny 清单，或通配到裸顶级域
+         （`*.com` 等于解密整个互联网）。
+    """
+    h = (h or "").strip()
+    if not h or any(c in h for c in " \t,;"):
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9._\-*?\[\]:%]+", h):
+        return False
+    # IPv4 / IPv6（可带端口）按地址处理，不套域名通配语义
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?", h):
+        return True
+    if h.startswith("[") and "]" in h:
+        return True
+    bare = h.strip("*?.")
+    if not bare or "." not in bare:
+        return False
+    if not re.fullmatch(r"[A-Za-z]{2,24}", bare.rsplit(".", 1)[-1]):
+        return False
+    return mitm_allowed(h)
 
 
 def sanitize_rewrite_content(content):
@@ -1251,11 +1290,11 @@ def _bodian_upstream_hosts():
     不把 IP 固化进源码。
 
     过滤规则：
-      - 含 `:` 的（如 `1.2.3.4:443`）：Clash 的 hostname 不接受端口写法，
-        整行会解析失败并导致 [MITM] 全段失效，故丢弃端口条目；
-      - 通配符多于一个的（如 `39.156.12*.*`、`*.kuwo.*`）：Clash 只支持
-        单段 `*.domain.tld` 形式，QX 的多段通配会让整行解析失败；
-        域名部分已由调用方用 *.kuwo.cn / *.kuwo.com 覆盖。
+      - 只取 IPv4（可带端口，如 `1.2.3.4:443`）。Clash 的 hostname 支持
+        `IP` 与 `IP:port` 两种写法（ModuleHostList 解析端口），上游列端口
+        说明 App 存在按端口直连的行为，丢掉端口会漏解密；
+      - 通配符多于一个的（如 `39.156.12*.*`、`*.kuwo.*`）丢弃：多段通配
+        语义不确定，域名部分已由 base_hosts 精确覆盖。
     """
     src = REWRITES_CACHE_DIR / "bdyybata1.js"
     try:
@@ -1270,12 +1309,21 @@ def _bodian_upstream_hosts():
         picked = []
         for item in raw.split(","):
             h = item.strip()
-            if not h or ":" in h or h.count("*") > 1:
+            if not h or h.count("*") > 1:
+                continue
+            # 只保留 IPv4（可带端口）；域名一律由 base_hosts 精确控制。
+            if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?", h):
                 continue
             if h not in picked:
                 picked.append(h)
         return picked
     return []
+
+
+# 播放地址接口的匹配式。故意不写死主机名：波点存在「IP 直连 + Host 头」访问
+# API 的行为（上游 [mitm] 里列了多条 IP:port 就是这个原因），写死域名会漏。
+# 该正则不含逗号，可以安全地放进 [Script] 的逗号分隔参数里。
+BODIAN_PLAY_PATTERN = r"^https?:\/\/[^\/]+\/api\/play\/music\/v2\/audioUrl"
 
 
 def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
@@ -1299,10 +1347,14 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
     任何新增能力都另起独立小模块，单条验证通过再上线，不往本文件里堆。
     """
     script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
+    # 这里**故意不含 audioUrl**：播放地址交给下面的小脚本单独处理。
+    # 原因见 build_projectclash_bodian_play 的注释 —— 176KB 的混淆脚本跑一次
+    # 要十几秒，让它参与播放链路就是「点播放半分钟才出声」的直接来源；
+    # 而它换链又必然失败（拿不到请求体里的 rid），纯属白等。
     pattern = (
         r"^https?:\/\/(?:(?:bd-api|h5app|bodianyin|ab-bodian)\.kuwo\.cn\/"
         r"(?:api\/(?:ucenter\/users\/(?:pub|login)|play\/(?:music\/v2\/"
-        r"(?:audioUrl|checkRight)|advert\/info)|service\/(?:music\/"
+        r"(?:checkRight)|advert\/info)|service\/(?:music\/"
         r"(?:info|download\/(?:info|config))|home\/module|global\/config\/"
         r"(?:scene|vipEnter)|banner\/positions|advert\/config)|"
         r"search\/topic\/word\/list|pay\/(?:vip\/(?:invitation\/"
@@ -1319,25 +1371,58 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
     #
     # 注意：Rules 是公开仓，红线禁止出现真实 IPv4 字面量，所以上游清单里的
     # IP 一律在构建期从上游文件读取（_bodian_upstream_hosts），不写进本源码。
+    # MITM 范围只保留「pattern 真正会匹配到的 API 主机」。
+    #
+    # 历史版本照抄了上游 [mitm] 的 `*.kuwo.cn` / `*.kuwo.com` / `*.l.qq.com`
+    # 和 bodianimgcdn / h5s，理由是「宁可多解密」。代价是：音频 CDN、图片 CDN
+    # 的每条 TLS 连接都被本地解密，真机上表现为页面加载 4-5 秒、点播放半分钟
+    # 才出声（2026-12-08 实测）。而 pattern 只匹配
+    #   {bd-api,h5app,bodianyin,ab-bodian}.kuwo.cn  +  us.l.qq.com/exapp
+    #   + xs.gdt.qq.com/style_factory/template_list
+    # 其余主机即使解密也不会执行脚本，纯属开销，因此不再列入。
+    # 上游清单里的 IP 直连目标仍然保留（App 存在 IP+Host 头访问 API 的行为）。
     base_hosts = [
-        "bd-api.kuwo.cn", "bd-api.kuwo.com", "h5app.kuwo.cn",
-        "bodianyin.kuwo.cn", "ab-bodian.kuwo.cn", "bodianimgcdn.kuwo.cn",
-        "h5s.kuwo.cn", "*.kuwo.cn", "*.kuwo.com", "*.l.qq.com",
-        "us.l.qq.com", "xs.gdt.qq.com", "ad.tencentmusic.com",
+        "bd-api.kuwo.cn", "h5app.kuwo.cn", "bodianyin.kuwo.cn",
+        "ab-bodian.kuwo.cn", "us.l.qq.com", "xs.gdt.qq.com",
+        # 腾讯音乐广告的音频源。波点免费档在播放前会拉这个域拿语音广告
+        # （「酷我音乐为你提供播放」），不拦就会盖住真正的歌曲。
+        "tmeadcomm.y.qq.com",
     ]
     hosts = list(base_hosts)
     for h in _bodian_upstream_hosts():
+        # 只吸收上游清单里的 IP 直连目标；域名一律以 base_hosts 为准，
+        # 否则 `*.kuwo.cn` 这类宽通配会被重新带回来，MITM 又扩到音频/图片 CDN。
+        if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?", h):
+            continue
         if h not in hosts:
             hosts.append(h)
     hosts = ", ".join(hosts)
+    play_script_url = f"{base_url}/qx/rewrites/bodian-play.v2.js"
     text = (
         "#!name=Rules Hub · 波点音乐（ProjectClash 原生）\n"
-        "#!desc=官方 [Script] + [MITM] 语法，绕开 QX 兼容层；用于解锁波点音乐并验证 Clash 脚本引擎\n"
+        "#!desc=官方 [Script] + [MITM] 语法；VIP 解锁 + 播放换直链（去语音广告）\n"
         f"#!homepage={base_url}/\n"
         "\n"
+        # 播放前插播的语音广告走 tmeadcomm.y.qq.com，返回空白 200 让播放器跳过。
+        # 上游新版脚本（bdyy.js）用 `url reject-200` 做同一件事；这里用原生
+        # [Map Local]，不依赖脚本版本，也不占脚本执行时间。
+        "[Map Local]\n"
+        "^https?:\\/\\/tmeadcomm.y.qq.com\\/ data-type=text data=\" \" status-code=200\n"
+        "\n"
         "[Script]\n"
+        # timeout 必须留 30s：脚本正文第 30 行有作者注释
+        # 「re-arm body after ProjectClash script quarantine (10s default
+        # timeout -> 30s)」——175KB 混淆代码在真机上执行会超过 10s，
+        # 收到 10s 会让请求按超时放行、脚本等于没跑（2026-12-08 实测：
+        # 改成 10s 后 VIP 直接不解锁）。
         f"波点音乐 = type=http-response, pattern={pattern}, requires-body=true, "
         f"timeout=30, script-path={script_url}\n"
+        # 播放地址单独一条小脚本：只在 /api/play/music/v2/audioUrl 上跑，
+        # 体积 5KB，毫秒级返回，不再被大脚本的十几秒拖住。
+        # timeout 给 10s：它内部要串一次酷我 mobi 接口，网络差时 5s 不够，
+        # 超时会让请求原样放行（= 又播广告语音），所以留出余量。
+        f"波点播放 = type=http-response, pattern={BODIAN_PLAY_PATTERN}, "
+        f"requires-body=true, timeout=10, script-path={play_script_url}\n"
         "\n"
         "[MITM]\n"
         f"hostname = %APPEND% {hosts}\n"
@@ -1346,47 +1431,130 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf"):
     (out_dir / filename).write_text(text, encoding="utf-8")
 
 
-def build_projectclash_full_module(base_url, out_dir, module_text):
-    """把 QX all-in-one 重写全量转译为 ProjectClash 原生语法模块。
+def _extract_rewrite_rules_and_hosts(rw_list, rw_dist, base_url, include_selftest=False):
+    """从指定 rewrite 配置清单提取去重规则行与合法 Clash MITM 主机名。"""
+    rule_lines = []
+    hosts = set()
+    if include_selftest:
+        rule_lines.extend(build_qx_selftest_rules(base_url))
+        selftest_host = re.sub(r"^https?://", "", base_url).split("/")[0]
+        if is_valid_clash_mitm_host(selftest_host):
+            hosts.add(selftest_host)
 
-    设计依据：2026-12-03 波点音乐单条原生 [Script] + [MITM] 模块在真机上
-    验证成功（VIP 解锁生效）；QX 格式 69KB / 早期原生全量 85KB 两次尝试
-    整体失效。本版按用户定的标准重做：
+    filter_prefixes = (
+        "host,", "host-suffix,", "host-keyword,", "host-wildcard,",
+        "ip-cidr,", "ip6-cidr,", "geoip,", "ip-asn,", "user-agent,",
+        "domain,", "domain-suffix,", "domain-keyword,", "ip-cidr6,",
+    )
+    seen_filters = set()
+    filter_lines = []
 
-    1. 波点那条逐字节保持成功模板的写法，并放在 [Script] 第一行 ——
-       它是唯一验证过的锚点，大模块里也必须第一个被注册运行。
-    2. 其余脚本类重写全部用同样的 [Script] 原生语法；去广告的
-       reject-200 / reject-dict / reject-img 用官方 [Map Local]，
-       reject / 302 用 [URL Rewrite]，正文替换用 [Body Rewrite]。
-    3. [MITM] hostname 拆成多行、每行都带 %APPEND% —— 早期全量版把
-       515 个主机名挤成单行（约 1 万字符），怀疑是解密范围解析失败的
-       原因；官方文档明确不写 %APPEND% 会替换掉前序模块的网站。
-    4. 不再产出 [Rule] 段：filter_local 是 QX 的分流规则，Clash 侧由
-       clash.yaml 负责，塞进重写模块只会徒增干扰。
+    for rw in rw_list:
+        fn = rw["filename"]
+        fpath = rw_dist / fn
+        if not fpath.exists():
+            continue
+        raw_text = fpath.read_text(encoding="utf-8", errors="ignore")
+        if fn.endswith(".js"):
+            m_blk = re.search(r"/\*.*?\*/", raw_text, re.S)
+            block = m_blk.group(0) if m_blk else ""
+        else:
+            block = raw_text
 
-    Clash 按内容判断模块格式（clash.md/zh/guide/modules），[Script] 等
-    原生段会被正确识别；脚本数量与大小不受限制。所有 script-path 都是
-    绝对 http(s) 地址、无行尾参数，不会重演波点脚本 404。
+        for line in block.splitlines():
+            s = line.strip()
+            if not s or s.startswith(("#", ";", "//", "/*", "*", "*/", "[")):
+                continue
+            m_hn = re.match(r"^hostname\s*=\s*(.+)$", s, re.I)
+            if m_hn:
+                for raw_h in m_hn.group(1).split(","):
+                    h = normalize_mitm_token(raw_h)
+                    if is_valid_clash_mitm_host(h):
+                        hosts.add(h)
+                continue
+            low = s.lower().replace(" ", "")
+            if low.startswith(filter_prefixes):
+                if low not in seen_filters:
+                    seen_filters.add(low)
+                    filter_lines.append(s)
+            elif " url " in s or " url-and-header " in s or "\turl " in s:
+                rule_lines.append(s)
+
+        for h in derive_mitm_hostnames([fpath]):
+            h = normalize_mitm_token(h)
+            if is_valid_clash_mitm_host(h):
+                hosts.add(h)
+        if rw.get("id") == "bodian_music":
+            for h in _bodian_upstream_hosts():
+                if is_valid_clash_mitm_host(h):
+                    hosts.add(h)
+
+    return filter_lines, rule_lines, sorted(hosts)
+
+
+def _json_script_map_local(target):
+    """把「.json 后缀、内容其实是固定 $done({body:'...'})」的脚本转成 Map Local。
+
+    WeiboAds.conf 有两条搜索净化规则引用 .json 文件，但文件内容不是 JSON 数据，
+    而是 `$done({body:'<固定 JSON>'})`。Clash 的 checkScript 只看 UTF-8/空/首字符
+    `<`，其实能执行；但这里直接抽成 [Map Local]，零脚本、零超时，也避开 .json
+    被误判为「非 JS 文本」的歧义。
+
+    只处理 body 是字符串字面量、且能 json.loads 的情况；动态 body 返回 None，
+    由调用方按原有逻辑跳过，不猜。
     """
-    sections = {}
-    cur = None
-    for line in module_text.splitlines():
-        s = line.strip()
-        if s.startswith("[") and s.endswith("]"):
-            cur = s[1:-1].lower()
-            sections.setdefault(cur, [])
-        elif cur is not None:
-            sections[cur].append(line)
+    name = target.rsplit("/", 1)[-1]
+    path = QX_DIST / "rewrites" / "scripts" / name
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(
+        r"\$done\(\{\s*body\s*:\s*('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")\s*\}\)",
+        text, re.S,
+    )
+    if not m:
+        return None
+    try:
+        body = ast.literal_eval(m.group(1))
+        json.loads(body)
+    except (ValueError, SyntaxError, TypeError):
+        return None
+    return body
 
-    def active(name):
-        return [l for l in sections.get(name, [])
-                if l.strip() and not l.lstrip().startswith("#")]
 
-    scripts, url_rewrites, map_locals, body_rewrites = [], [], [], []
+def compile_projectclash_native_module(
+    base_url,
+    out_dir,
+    filename,
+    title,
+    desc,
+    filter_lines,
+    rewrite_lines,
+    mitm_hosts,
+    include_rules=False,
+):
+    """将 QX 规则集与重写编译为 ProjectClash 原生语法模块（供全量存档与拆分小模块共用）。"""
+    scripts, url_rewrites, map_locals, body_rewrites, rules = [], [], [], [], []
     skipped = []
     bodian_line = None
 
-    for i, line in enumerate(active("rewrite_local"), 1):
+    if include_rules:
+        seen_rules = set()
+        for fl in filter_lines:
+            conv = to_clash_rule(fl) if "to_clash_rule" in globals() else None
+            if not conv:
+                parts = [p.strip() for p in fl.split(",")]
+                if len(parts) >= 3:
+                    kind = {"HOST": "DOMAIN", "HOST-SUFFIX": "DOMAIN-SUFFIX", "HOST-KEYWORD": "DOMAIN-KEYWORD"}.get(parts[0].upper())
+                    pol = parts[2].upper() if parts[2].lower() in ("reject", "direct") else None
+                    if kind and pol:
+                        conv = f"{kind},{parts[1]},{pol}"
+            if conv and conv not in seen_rules:
+                seen_rules.add(conv)
+                rules.append(conv)
+
+    for i, line in enumerate(rewrite_lines, 1):
         pattern, sep, rest = line.partition(" url ")
         if not sep:
             skipped.append((i, "缺 url 分隔符", line))
@@ -1396,14 +1564,19 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
 
         if rtype == "reject":
             url_rewrites.append(f"{pattern} - reject")
-        elif rtype in ("reject-200", "reject-img"):
+        elif rtype == "reject-200":
             map_locals.append(f'{pattern} data-type=text data="" status-code=200')
+        elif rtype == "reject-img":
+            map_locals.append(f"{pattern} data-type=tiny-gif status-code=200")
         elif rtype == "reject-dict":
             map_locals.append(
                 f'{pattern} data-type=text data="{{}}" status-code=200 '
                 'header="Content-Type:application/json"'
             )
         elif rtype == "302":
+            if re.search(r"\$\d+", target):
+                skipped.append((i, "Clash 重定向目标不支持 $1 捕获组", line))
+                continue
             url_rewrites.append(f"{pattern} {target} 302")
         elif rtype in ("response-body", "request-body"):
             sepword = f" {rtype} "
@@ -1418,12 +1591,19 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
         elif rtype == "jsonjq-response-body":
             body_rewrites.append(f"http-response-jq {pattern} {target}")
         elif rtype in ("script-response-body", "script-request-header",
-                       "script-response-header"):
+                       "script-response-header", "script-request-body"):
             if not target.startswith(("http://", "https://")):
                 skipped.append((i, "脚本地址不是绝对 URL", line))
                 continue
-            # [Script] 的参数以逗号分隔；正则里的 {m,n} 量词含逗号时，
-            # 干脆跳过该行（不影响波点等主脚本），避免破坏量词语义。
+            if target.lower().endswith(".json"):
+                fixed = _json_script_map_local(target)
+                if fixed is None:
+                    skipped.append((i, ".json 脚本不是固定 JSON，无法转 Map Local", line))
+                    continue
+                data = "'" + fixed.replace("\\", "\\\\").replace("'", "\\'") + "'"
+                map_locals.append(f"{pattern} data-type=json data={data} status-code=200")
+                continue
+            # [Script] 的参数以逗号分隔；正则里的 {m,n} 量词含逗号时会破坏参数解析
             if "," in pattern:
                 skipped.append((i, "正则含逗号（量词），原生 [Script] 无法表达", line))
                 continue
@@ -1431,6 +1611,8 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
                 stype, needs_body = "http-response", True
             elif rtype == "script-response-header":
                 stype, needs_body = "http-response", False
+            elif rtype == "script-request-body":
+                stype, needs_body = "http-request", True
             else:
                 stype, needs_body = "http-request", False
             args = f"type={stype}, pattern={pattern}"
@@ -1438,8 +1620,6 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
                 args += ", requires-body=true"
             args += f", timeout=30, script-path={target}"
             if "bdyybata1.js" in target:
-                # 真机唯一验证成功的那一条：名称、参数、顺序全部保持模板原样，
-                # 并强制置顶为 [Script] 第一行。
                 bodian_line = f"波点音乐 = {args}"
             else:
                 scripts.append(f"R{i:03d} = {args}")
@@ -1449,48 +1629,134 @@ def build_projectclash_full_module(base_url, out_dir, module_text):
     if bodian_line:
         scripts.insert(0, bodian_line)
 
+    clean_hosts = [h for h in mitm_hosts if is_valid_clash_mitm_host(h)]
+    mitm_lines = [
+        "hostname = %APPEND% " + ", ".join(clean_hosts[j:j + 20])
+        for j in range(0, len(clean_hosts), 20)
+    ]
+
+    blocks = [
+        f"#!name={title}",
+        f"#!desc={desc}",
+        f"#!homepage={base_url}/",
+        "",
+        "# 由 generator/build.py 自动生成自同源 QX 重写，请勿手改。",
+        f"# 脚本 {len(scripts)} / URL 重写 {len(url_rewrites)} / 本地映射 {len(map_locals)} "
+        f"/ 正文重写 {len(body_rewrites)} / 规则 {len(rules)}；跳过 {len(skipped)} 条。",
+        "",
+    ]
+    for sec_title, rows in (
+        ("[Rule]", rules),
+        ("[Script]", scripts),
+        ("[URL Rewrite]", url_rewrites),
+        ("[Map Local]", map_locals),
+        ("[Body Rewrite]", body_rewrites),
+    ):
+        if rows:
+            blocks += [sec_title] + rows + [""]
+    if mitm_lines:
+        blocks += ["[MITM]"] + mitm_lines + [""]
+    if skipped:
+        blocks.append("# 未转译行（原生语法或兼容限制，已安全跳过）：")
+        blocks += [f"#   [{i}] {reason}: {line[:110]}" for i, reason, line in skipped]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / filename).write_text("\n".join(blocks) + "\n", encoding="utf-8")
+    return {
+        "scripts": len(scripts),
+        "url_rewrites": len(url_rewrites),
+        "map_locals": len(map_locals),
+        "body_rewrites": len(body_rewrites),
+        "rules": len(rules),
+        "skipped": len(skipped),
+        "hosts": len(clean_hosts),
+    }
+
+
+def build_projectclash_split_modules(config, base_url, out_dir, rw_dist):
+    """生成按功能域拆分的 Clash 轻量原生模块，避开 iOS NetworkExtension 内存拒载阈值。
+
+    研究结论（2026-12-07，基于 Clash.app 二进制与真机对照）：
+      - 69KB/85KB 全量包失效主因是 StartUpAds.conf（497 条规则 / 25 脚本 / 400+ hostname）
+        拖垮 iOS 扩展内存预算，导致 Clash 静默跳过整个模块的 scripts/rewrites。
+      - `module.conf` 继续固定为已验证成功的波点音乐单条模块；
+      - 其余 15 项高频刚需按「VIP 解锁 / 高频去广告 / 微博净化」拆成 3 个小模块，
+        并剔除非法通配 hostname、.json 伪脚本与 $1 重定向。
+    """
+    enabled_by_id = {
+        rw["id"]: rw for rw in config.get("rewrites", [])
+        if rw.get("enabled", True) and not rw.get("mirror_only", False)
+    }
+    specs = [
+        (
+            "module-vip.conf",
+            "Rules Hub · VIP 解锁增强（Spotify/网盘/FotMob+）",
+            "包含 Spotify、百度网盘、西窗烛、Bloomberg、有谱么、FotMob+ 与自检页；与波点音乐 module.conf 互补",
+            ["spotify_vip", "baidu_pan", "xichuangzhu", "bloomberg", "youpume", "fotmob_plus"],
+            True,
+        ),
+        (
+            "module-ads.conf",
+            "Rules Hub · 高频日常去广告（油管/高德/小红书/闲鱼/喜马拉雅）",
+            "覆盖 YouTube、高德地图、小红书、雪球、闲鱼、喜马拉雅与 MissAV；剥离 497 条冷门开屏防内存拒载",
+            ["youtube_ads", "amap_block", "xiaohongshu_ads", "xueqiu_ads", "goofish_ads", "ximalaya_ads", "missav"],
+            False,
+        ),
+        (
+            "module-weibo.conf",
+            "Rules Hub · 微博深度净化",
+            "微博去开屏、去信息流与热搜净化；已自动剔除非 JS 伪脚本避免整模块拒载",
+            ["weibo_ads"],
+            False,
+        ),
+    ]
+    results = {}
+    for fname, title, desc, ids, has_selftest in specs:
+        picked = [enabled_by_id[i] for i in ids if i in enabled_by_id]
+        flines, rlines, hosts = _extract_rewrite_rules_and_hosts(
+            picked, rw_dist, base_url, include_selftest=has_selftest
+        )
+        st = compile_projectclash_native_module(
+            base_url, out_dir, fname, title, desc, flines, rlines, hosts, include_rules=True
+        )
+        results[fname] = st
+    return results
+
+
+def build_projectclash_full_module(base_url, out_dir, module_text):
+    """把 QX all-in-one 重写全量转译为 ProjectClash 原生语法模块（仅本地存档）。"""
+    sections = {}
+    cur = None
+    for line in module_text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = s[1:-1].lower()
+            sections.setdefault(cur, [])
+        elif cur is not None:
+            sections[cur].append(line)
+
+    def active(name):
+        return [l for l in sections.get(name, [])
+                if l.strip() and not l.lstrip().startswith("#")]
+
     hosts = ""
     for line in active("mitm"):
         head, eq, val = line.partition("=")
         if eq and head.strip().lower() == "hostname":
             hosts = re.sub(r"^%APPEND%\s*", "", val.strip())
             break
-
-    # 515 个主机名挤成单行（约 1 万字符）曾导致解密范围疑似解析失败，
-    # 改为每行 20 个、每行都带 %APPEND%（官方文档：不写会替换掉前序模块
-    # 写的网站，而不是追加）。
-    host_items = [h.strip() for h in hosts.split(",") if h.strip()]
-    mitm_lines = [
-        "hostname = %APPEND% " + ", ".join(host_items[i:i + 20])
-        for i in range(0, len(host_items), 20)
-    ]
-
-    blocks = [
-        "#!name=Rules Hub · 全量重写（ProjectClash 原生）",
-        "#!desc=以真机验证成功的波点单条为锚点，去开屏 / 去广告 / 应用净化 / 全部 VIP 解锁统一用官方原生语法",
-        f"#!homepage={base_url}/",
-        "",
-        "# 由 generator/build.py 自动转译自 QX all-in-one 重写，请勿手改。",
-        f"# 脚本 {len(scripts)} / URL 重写 {len(url_rewrites)} / 本地映射 {len(map_locals)} "
-        f"/ 正文重写 {len(body_rewrites)}；未转译 {len(skipped)} 条见文末。",
-        "# 唯一入口：workers.dev 私有订阅里的 module.conf；只开这一个模块。",
-        "",
-    ]
-    for title, rows in (("[Script]", scripts), ("[URL Rewrite]", url_rewrites),
-                        ("[Map Local]", map_locals), ("[Body Rewrite]", body_rewrites)):
-        if rows:
-            blocks += [title] + rows + [""]
-    blocks += ["[MITM]"] + mitm_lines + [""]
-    if skipped:
-        blocks.append("# 未转译行（原生语法无法安全表达，保留在 QX 端）：")
-        blocks += [f"#   [{i}] {reason}: {line[:110]}" for i, reason, line in skipped]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "module.conf").write_text(
-        "\n".join(blocks) + "\n", encoding="utf-8"
+    host_items = [normalize_mitm_token(h.strip()) for h in hosts.split(",") if h.strip()]
+    return compile_projectclash_native_module(
+        base_url,
+        out_dir,
+        "module.conf",
+        "Rules Hub · 全量重写（ProjectClash 原生存档）",
+        "全量原生语法转译存档（含 StartUpAds）；真机请使用拆分后的轻量模块",
+        active("filter_local"),
+        active("rewrite_local"),
+        host_items,
+        include_rules=False,
     )
-    return {"scripts": len(scripts), "url_rewrites": len(url_rewrites),
-            "map_locals": len(map_locals), "body_rewrites": len(body_rewrites),
-            "rules": 0, "skipped": len(skipped)}
 
 
 def build_rewrites(config):
@@ -1791,6 +2057,13 @@ def build_rewrites(config):
     # 分发只走 workers.dev 私有订阅（KV key `module` → module.conf），
     # CI 的 Prepare 阶段剔除 dist/clash/*.conf，Pages 上不留副本。
     build_projectclash_bodian_module(base_url, CLASH_DIST)
+    split_stats = build_projectclash_split_modules(config, base_url, CLASH_DIST, rw_dist)
+    for fname, st in split_stats.items():
+        print(
+            f"   🧩 [Clash 模块 {fname}] 脚本 {st['scripts']} / URL {st['url_rewrites']} "
+            f"/ MapLocal {st['map_locals']} / 正文 {st['body_rewrites']} "
+            f"/ 规则 {st['rules']} / MITM {st['hosts']}（跳过 {st['skipped']}）"
+        )
     # 全量转译保留为本地存档 dist/clash/archive/，不参与任何分发。
     archive = CLASH_DIST / "archive"
     stats = build_projectclash_full_module(base_url, archive, aio_text)
@@ -2751,7 +3024,10 @@ def _render_clash_example_yaml(config, provider_ids):
     L.append("  - DOMAIN,cctv.lifehackers.cc,DIRECT")
     # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
     # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
-    for quic_suffix in ("kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com"):
+    for quic_suffix in (
+        "kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com",
+        "googlevideo.com", "youtubei.googleapis.com", "youtube.com",
+    ):
         L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
 
     L.append("  # ===== 2. 进程级（macOS 专享，域名规则漏了也能兜住）=====")
@@ -3158,7 +3434,10 @@ def generate_personal_clash_config(config, rule_data):
             _emit_direct_rule(lr_s)
     # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
     # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
-    for quic_suffix in ("kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com"):
+    for quic_suffix in (
+        "kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com",
+        "googlevideo.com", "youtubei.googleapis.com", "youtube.com",
+    ):
         L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
     # 与 Surge 侧一致：process_platforms 声明「这条进程规则只在哪些端有效」。
     # macOS 上 WorkBuddy 两个客户端的可执行文件都叫 Electron，Clash 的 PROCESS-NAME

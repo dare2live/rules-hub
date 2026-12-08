@@ -462,6 +462,24 @@ rewrites:
     enabled: true
     desc: "波点音乐无损音质与 VIP 解锁"
 
+  - id: "bodian_play_script"
+    name: "波点播放换直链脚本[本地维护]"
+    filename: "bodian-play.v2.js"
+    # mirror_only：只把脚本自托管出去，供 Clash 模块 module.conf 用
+    # script-path 引用。它没有 [rewrite_local] 声明块，挂成 QX 订阅是无效条目。
+    #
+    # 为什么必须自托管而不是指向上游：这是本项目自己写的 Clash 原生脚本，
+    # 上游没有等价物 —— 上游 bdyybata1.js 从 $request.body 取 rid，而 Clash
+    # 的 http-response 脚本拿不到请求体，所以它换链必然失败。
+    #
+    # 注意：改脚本内容必须换文件名。Clash 与 QX 都按 URL 缓存脚本本体，
+    # 同名改内容设备不会重下（这里已经用到 v2）。
+    mirror_only: true
+    local_file: "rewrites/local/bodian-play.v2.js"
+    opt_parser: false
+    enabled: true
+    desc: "从 audioUrl 响应体取 rid，换酷我签名直链，替换广告语音"
+
   - id: "baidu_pan"
     name: "百度网盘"
     filename: "panda.js"

@@ -18,7 +18,11 @@
 const FILES = {
   "clash.yaml": { key: "clash", type: "text/yaml; charset=utf-8", label: "Clash / mihomo 完整配置" },
   "clash.yml": { key: "clash", type: "text/yaml; charset=utf-8", label: "Clash / mihomo 完整配置" },
-  "module.conf": { key: "module", type: "text/plain; charset=utf-8", label: "Clash 模块 · 全量重写与 MITM (QX 同源)" },
+  "module.conf": { key: "module", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（已验证锚点）" },
+  "module-vip.conf": { key: "module-vip", type: "text/plain; charset=utf-8", label: "Clash 模块 · VIP 解锁（Spotify/网盘/FotMob+）" },
+  "module-ads.conf": { key: "module-ads", type: "text/plain; charset=utf-8", label: "Clash 模块 · 高频去广告（油管/高德/小红书/闲鱼）" },
+  "module-weibo.conf": { key: "module-weibo", type: "text/plain; charset=utf-8", label: "Clash 模块 · 微博净化" },
+  "module-bodian-qx.conf": { key: "module-bodian-qx", type: "text/plain; charset=utf-8", label: "Clash 模块 · 波点音乐（QX 兼容层，脚本可发请求）" },
   "qx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "quantumultx.conf": { key: "qx", type: "text/plain; charset=utf-8", label: "Quantumult X 完整配置" },
   "shadowrocket.conf": { key: "shadowrocket", type: "text/plain; charset=utf-8", label: "Shadowrocket 完整配置" },
@@ -33,6 +37,45 @@ const NO_STORE = {
   "x-robots-tag": "noindex, nofollow, noarchive",
   "referrer-policy": "no-referrer",
 };
+
+/**
+ * 探针（仅用于客户端排障，不是分发入口）
+ *
+ *   GET /<token>/probe/<name>  记录一次命中，返回一段空脚本
+ *   GET /<token>/probe-log     以 JSON 读回命中记录
+ *
+ * 用途：把模块里的 script-path、或 [URL Rewrite] 的 302 目标指向这里。
+ * 客户端只要真的解析了模块 / 真的做了 MITM 拦截，请求就会落到 Worker，
+ * 从而把「文件没被读取」和「MITM 没生效」这两类原因分开，
+ * 不用再靠改字节和猜。
+ */
+const PROBE_JS = "// probe: ok\n";
+
+const PROBE_KEEP = 40;
+const PROBE_MIN_GAP_MS = 1500;
+
+async function recordProbe(kv, name, request) {
+  const now = Date.now();
+  let log = {};
+  try {
+    log = JSON.parse((await kv.get("__probe")) || "{}") || {};
+  } catch {
+    log = {};
+  }
+  const hits = Array.isArray(log[name]) ? log[name] : [];
+  const last = hits.length ? Number(hits[hits.length - 1].t) || 0 : 0;
+  // 同一目标 1.5 秒内只记一次，避免脚本被执行 N 次时刷爆 KV 写入额度
+  if (now - last < PROBE_MIN_GAP_MS) return;
+  const cf = request.cf || {};
+  hits.push({
+    t: now,
+    ua: (request.headers.get("user-agent") || "").slice(0, 120),
+    country: cf.country || "",
+    asn: cf.asn || "",
+  });
+  log[name] = hits.slice(-PROBE_KEEP);
+  await kv.put("__probe", JSON.stringify(log));
+}
 
 function notFound() {
   return new Response("Not Found\n", {
@@ -119,7 +162,37 @@ export default {
     // 口令本身就是唯一凭据。没配口令时一律 404，不给"未配置"的探测信号。
     const token = ((await kv.get("__token")) || "").trim();
     if (!token || segs.length === 0 || !safeEqual(segs[0], token)) {
+      // 排障用：只输出长度与首尾各 3 字符，不打印口令本体。
+      // 用来区分「根本没带口令」「口令长度不对」「长度对但中间打错」。
+      const got = segs[0] || "";
+      console.log(
+        "tokMismatch " +
+          JSON.stringify({
+            segs: segs.length,
+            gotLen: got.length,
+            wantLen: token.length,
+            head: got.slice(0, 3),
+            tail: got.slice(-3),
+          })
+      );
       return notFound();
+    }
+
+    // /<token>/probe/<name>  ->  探针命中记录 + 空脚本
+    if (segs[1] === "probe" && segs.length >= 3) {
+      const name = segs[2].replace(/[^\w.-]/g, "").slice(0, 40);
+      if (name) await recordProbe(kv, name, request);
+      return new Response(PROBE_JS, {
+        headers: { ...NO_STORE, "content-type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    // /<token>/probe-log  ->  读回命中记录
+    if (segs[1] === "probe-log") {
+      const raw = (await kv.get("__probe")) || "{}";
+      return new Response(raw + "\n", {
+        headers: { ...NO_STORE, "content-type": "application/json; charset=utf-8" },
+      });
     }
 
     // /<token>  ->  链接清单
