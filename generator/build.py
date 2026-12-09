@@ -1444,19 +1444,6 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         "^https?:\\/\\/[^\\/]*gdt\\.qq\\.com\\/ - reject\n"
         "^https?:\\/\\/us\\.l\\.qq\\.com\\/exapp - reject\n"
         "\n"
-        # 音质档位：真机实测（2026-12-09），标准音质能播，默认「臻品母带」
-        # 会先自动降级成标准、再提示无法播放。根因在 music/info 的 audios
-        # 列表里有 25000/22000/20900/20501/20201/24000 kbps 的 mflac/mgg/mmp4
-        # 档位，App 默认挑最高档，换链拿不到就走到失败分支。
-        #
-        # 用 Body Rewrite 把不可用的高档位从列表里剔除，让 App 能选到的
-        # 最高档就是 320k mp3 / 300k ogg —— 这是实测能正常播放的档位。
-        # 用 jq 而不是再加脚本：本模块已有大脚本，同响应上挂两条脚本会
-        # 互相覆盖（2026-12-08 踩过），Body Rewrite 不占脚本名额。
-        "[Body Rewrite]\n"
-        "http-response-jq ^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/service\\/music\\/info "
-        ".data.audios |= map(select((.bitrate|tonumber) <= 320 and (.format|test(\"^(mp3|ogg|aac)$\"))))\n"
-        "\n"
         "[Script]\n"
         # timeout 必须留 30s：脚本正文第 30 行有作者注释
         # 「re-arm body after ProjectClash script quarantine (10s default
@@ -1500,6 +1487,61 @@ def build_projectclash_bodian_play_module(base_url, out_dir, filename="module-bo
         "\n"
         "[MITM]\n"
         "hostname = %APPEND% bd-api.kuwo.cn, h5app.kuwo.cn, bodianyin.kuwo.cn, ab-bodian.kuwo.cn\n"
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / filename).write_text(text, encoding="utf-8")
+
+
+def build_projectclash_bodian_qx_module(base_url, out_dir, filename="module-bodian-qx.conf"):
+    """生成 QX 兼容层版本的波点模块 —— 忠实复刻 QX 上已验证能播高音质的写法。
+
+    为什么单独做这个模块：
+
+      用户实测同一个账号在 QX 上「臻品母带 / 所选音质都能正常播放」，而在
+      Clash 原生 [Script] 下高音质会失败。两者用的是同一份脚本，唯一差别是
+      执行环境：QX 兼容层（ModuleScriptQuantumultX）会注入 $task / $prefs 等
+      QX 专有全局，而原生 [Script] 只注入 $httpClient 那一套。脚本换高音质
+      真实地址时很可能依赖其中一个，所以原生环境拿不到。
+
+      与其猜字段，不如直接用兼容层跑同一份脚本 —— 这是离 QX 最近的路径。
+
+    注意两个已知坑：
+      1. [rewrite_local] 行尾**不能**带 `, timeout=N`：Clash 的
+         ModuleQuantumultXParser 会把它拼进 script URL 导致 404。
+      2. pattern 必须与 QX 原始声明一致，包含 audioUrl —— 高音质换链就靠它。
+         原生模块里去掉 audioUrl 是为了避开该环境下的广告语音，兼容层里不去。
+    """
+    script_url = f"{base_url}/qx/rewrites/bdyybata1.js"
+    pattern = (
+        r"^https?:\/\/(?:(?:bd-api|h5app|bodianyin|ab-bodian)\.kuwo\.cn\/"
+        r"(?:api\/(?:ucenter\/users\/(?:pub|login)|play\/(?:music\/v2\/"
+        r"(?:audioUrl|checkRight)|advert\/info)|service\/(?:music\/"
+        r"(?:info|download\/(?:info|config))|home\/module|global\/config\/"
+        r"(?:scene|vipEnter)|banner\/positions|advert\/config)|"
+        r"search\/topic\/word\/list|pay\/(?:vip\/(?:invitation\/"
+        r"(?:assist\/popup|swell)|lowPriceText)|sp\/actVip|audition\/url)|"
+        r"advert\/free\/config|popup\/start\/info|abtest\/ui\/info|rec\/feed)"
+        r"|abtest\/ui\/info)|us\.l\.qq\.com\/exapp|"
+        r"xs\.gdt\.qq\.com\/style_factory\/template_list)"
+    )
+    hosts = [
+        "bd-api.kuwo.cn", "h5app.kuwo.cn", "bodianyin.kuwo.cn", "ab-bodian.kuwo.cn",
+        "us.l.qq.com", "xs.gdt.qq.com", "tmeadcomm.y.qq.com",
+    ]
+    for h in _bodian_upstream_hosts():
+        if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?", h) and h not in hosts:
+            hosts.append(h)
+    text = (
+        "#!name=Rules Hub · 波点音乐（QX 兼容层）\n"
+        "#!desc=忠实复刻 QX 写法，用兼容层的 $task 换取高音质真实地址；与原生模块二选一\n"
+        f"#!homepage={base_url}/\n"
+        "\n"
+        "[rewrite_local]\n"
+        f"{pattern} url script-response-body {script_url}\n"
+        r"^https?:\/\/tmeadcomm\.y\.qq\.com\/ url reject-200" "\n"
+        "\n"
+        "[mitm]\n"
+        "hostname = " + ", ".join(hosts) + "\n"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / filename).write_text(text, encoding="utf-8")
@@ -2138,6 +2180,8 @@ def build_rewrites(config):
     )
     # 播放换直链单独一个模块：一个模块只放一条脚本（见该函数注释里的实测结论）。
     build_projectclash_bodian_play_module(base_url, CLASH_DIST)
+    # QX 兼容层版本：唯一保留 audioUrl 的模块，用于高音质（$task 环境）
+    build_projectclash_bodian_qx_module(base_url, CLASH_DIST)
     split_stats = build_projectclash_split_modules(config, base_url, CLASH_DIST, rw_dist)
     for fname, st in split_stats.items():
         print(
