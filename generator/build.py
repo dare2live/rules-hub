@@ -1444,6 +1444,19 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         "^https?:\\/\\/[^\\/]*gdt\\.qq\\.com\\/ - reject\n"
         "^https?:\\/\\/us\\.l\\.qq\\.com\\/exapp - reject\n"
         "\n"
+        # 音质档位：真机实测（2026-12-09），标准音质能播，默认「臻品母带」
+        # 会先自动降级成标准、再提示无法播放。根因在 music/info 的 audios
+        # 列表里有 25000/22000/20900/20501/20201/24000 kbps 的 mflac/mgg/mmp4
+        # 档位，App 默认挑最高档，换链拿不到就走到失败分支。
+        #
+        # 用 Body Rewrite 把不可用的高档位从列表里剔除，让 App 能选到的
+        # 最高档就是 320k mp3 / 300k ogg —— 这是实测能正常播放的档位。
+        # 用 jq 而不是再加脚本：本模块已有大脚本，同响应上挂两条脚本会
+        # 互相覆盖（2026-12-08 踩过），Body Rewrite 不占脚本名额。
+        "[Body Rewrite]\n"
+        "http-response-jq ^https?:\\/\\/(?:bd-api|h5app|bodianyin|ab-bodian)\\.kuwo\\.cn\\/api\\/service\\/music\\/info "
+        ".data.audios |= map(select((.bitrate|tonumber) <= 320 and (.format|test(\"^(mp3|ogg|aac)$\"))))\n"
+        "\n"
         "[Script]\n"
         # timeout 必须留 30s：脚本正文第 30 行有作者注释
         # 「re-arm body after ProjectClash script quarantine (10s default
