@@ -1430,6 +1430,10 @@ def build_projectclash_bodian_module(base_url, out_dir, filename="module.conf", 
         # [Map Local]，不依赖脚本版本，也不占脚本执行时间。
         "[Map Local]\n"
         "^https?:\\/\\/tmeadcomm.y.qq.com\\/ data-type=text data=\" \" status-code=200\n"
+        # 开屏接口（/api/service/v2/openscreen/index、/api/popup/scene/fallback）
+        # 实测服务端已经返回 data:{}，当前无开屏。这里**不再**加 Map Local 强行
+        # 改写：真机上"删掉调试模块后无开屏"已验证，任何对正常链路的额外改写
+        # 都可能把已经正确的状态弄坏（2026-12-08 已发生过一次）。
         "\n"
         # 开屏广告：接口层（scene.HotSplashOrPop）置 0 实测无效，说明开屏不是
         # 那个字段控制的。波点的开屏素材来自腾讯广告（广点通 gdt.qq.com 的
