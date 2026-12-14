@@ -24,3 +24,11 @@ DOMAIN-SUFFIX,opensubtitles.org
 DOMAIN-SUFFIX,opensubtitles.com
 DOMAIN-SUFFIX,torrentio.strem.fun
 DOMAIN-SUFFIX,matchtv.ru
+
+# 电视海外直播源（绑定圣何塞 Oracle 出口 IP，Media 组默认走 Oracle）
+DOMAIN-SUFFIX,sharewithyou.dpdns.org
+DOMAIN-SUFFIX,api-vstv.com
+IP-CIDR,38.96.208.0/24
+DOMAIN-SUFFIX,hd.rip
+DOMAIN-SUFFIX,highdefinition.rip
+DOMAIN-SUFFIX,mjv593.com

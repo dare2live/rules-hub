@@ -55,8 +55,12 @@ DOMAIN-SUFFIX,msftconnecttest.com
 # 电视端国内视频直连 (B站 TV、央视、GoTV 鉴权等)
 DOMAIN-SUFFIX,bilibili.com
 DOMAIN-SUFFIX,bilibili.tv
+DOMAIN-SUFFIX,bilivideo.cn
+DOMAIN-SUFFIX,bilivideo.net
+DOMAIN-SUFFIX,acgvideo.com
 DOMAIN-SUFFIX,cctv.com
 DOMAIN-SUFFIX,d-net.tw
+DOMAIN-SUFFIX,gotvg.com
 
 # 常用服务白名单与防超时直连
 DOMAIN-SUFFIX,12306.cn

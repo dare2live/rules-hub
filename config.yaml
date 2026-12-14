@@ -38,11 +38,11 @@ policies:
     default_select: "Lightsail Singapore"
     proxies:
       - "Lightsail Singapore"
+      - "🇸🇬 新加坡自动备用"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
       - "Oracle San Jose"
       - "Google Oregon"
-      - "Lightsail Singapore HY2"
-      - "🇸🇬 新加坡自动备用"
       - "Proxy"
       - "DIRECT"
 
@@ -87,11 +87,12 @@ policies:
     default_select: "DIRECT"
     proxies:
       - "DIRECT"
-      - "Lightsail Singapore"
+      - "🇸🇬 新加坡自动备用"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore"
       - "Oracle San Jose"
       - "Google Oregon"
-      - "🇸🇬 新加坡自动备用"
       - "Proxy"
 
   - name: "WorkBuddy AI"
@@ -100,31 +101,31 @@ policies:
     # 2026-11-07 用户定稿：改固定新加坡（此前 11-03 结论是 EdgeOne 就近调度直连最快，
     # 保留注释：如 EdgeOne 调度异常可在组内手切 DIRECT 验证，无需重新导入）。
     qx_default: "Lightsail Singapore"
-    default_select: "Lightsail Singapore"
+    default_select: "🇸🇬 新加坡自动备用"
     proxies:
-      - "Lightsail Singapore"
-      - "Lightsail Singapore Reality"
-      - "Oracle San Jose"
-      - "Google Oregon"
       - "🇸🇬 新加坡自动备用"
       - "Lightsail Singapore HY2"
+      - "Lightsail Singapore Reality"
+      - "Lightsail Singapore"
+      - "Oracle San Jose"
+      - "Google Oregon"
       - "Proxy"
       - "DIRECT"
 
   - name: "Proxy"
     type: "select"
-    desc: "全球通用外网加速（X、GitHub、Google 搜索），新加坡 HY2 优先、SS 自动兜底"
+    desc: "全球通用外网加速（X、GitHub、Google 搜索），新加坡 HY2 优先、Reality/SS 自动兜底"
     qx_default: "proxy"
     default_select: "🇸🇬 新加坡自动备用"
     proxies:
-      - "Lightsail Singapore"
-      - "Lightsail Singapore Reality"
-      - "Oracle San Jose"
-      - "Oracle San Jose HY2"
-      - "Google Oregon"
-      - "Google Oregon HY2"
-      - "Lightsail Singapore HY2"
       - "🇸🇬 新加坡自动备用"
+      - "Lightsail Singapore HY2"
+      - "Lightsail Singapore Reality"
+      - "Lightsail Singapore"
+      - "Oracle San Jose HY2"
+      - "Oracle San Jose"
+      - "Google Oregon HY2"
+      - "Google Oregon"
       - "🇺🇸 美国自动优选"
       - "DIRECT"
 
@@ -136,10 +137,10 @@ policies:
     proxies:
       - "Oracle San Jose HY2"
       - "Oracle San Jose"
-      - "Lightsail Singapore"
-      - "Lightsail Singapore Reality"
-      - "Google Oregon"
       - "Lightsail Singapore HY2"
+      - "Lightsail Singapore Reality"
+      - "Lightsail Singapore"
+      - "Google Oregon"
       - "🇸🇬 新加坡自动备用"
       - "🇺🇸 美国自动优选"
       - "Proxy"
@@ -172,7 +173,7 @@ fallback_groups:
   - name: "🇸🇬 新加坡自动备用"
     type: "fallback"
     test_url: "http://cp.cloudflare.com/generate_204"
-    interval: 180
+    interval: 45
     tolerance: 50
     proxies:
       - "Lightsail Singapore HY2"
@@ -252,6 +253,12 @@ rule_sources:
       - "Gemini"
       - "agy"
       - "GeminiAppLauncher"
+      - "Antigravity"
+      - "Antigravity Helper"
+      - "Antigravity Helper (Renderer)"
+      - "language_server"
+      - "agy-desktop-helper"
+      - "agy-desktop-rtc"
     upstream_urls:
       - "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list"
 
