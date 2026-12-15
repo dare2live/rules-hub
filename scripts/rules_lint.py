@@ -298,9 +298,9 @@ def build_report(sources, dead, conflicts, expected, stats, dups):
 def check_red_lines(config):
     """架构红线校验：
     1) unbreak.txt 禁止出现长度 <= 4 的短 DOMAIN-KEYWORD（防 aws/epic 等子串误伤全网）；
-    2) Claude 策略组默认首选项必须锁定 Lightsail Singapore；
-    3) config.yaml 中每个业务策略组必须同时包含 Proxy 与 DIRECT；
-    4) config/surge.yaml 监听地址必须绑定 127.0.0.1（禁止 0.0.0.0 暴露局域网）。
+    2) config.yaml 中每个业务策略组必须同时包含 Proxy 与 DIRECT；
+    3) config/surge.yaml 监听地址必须绑定 127.0.0.1（禁止 0.0.0.0 暴露局域网）。
+    （2026-12-14：用户已弃用 Claude，解除 Claude 必须锁定 Lightsail Singapore 的旧红线。）
     """
     violations = []
     unbreak_path = BASE_DIR / "rules" / "unbreak.txt"
@@ -316,9 +316,6 @@ def check_red_lines(config):
     for p in config.get("policies", []):
         name = p.get("name", "")
         proxies = p.get("proxies") or []
-        if name == "Claude":
-            if not proxies or proxies[0] != "Lightsail Singapore" or p.get("qx_default") != "Lightsail Singapore":
-                violations.append(("config.yaml:Claude", "Claude 默认首选项必须锁定 Lightsail Singapore"))
         if p.get("type") == "select":
             if "DIRECT" not in proxies:
                 violations.append(("config.yaml:%s" % name, "策略组缺少 DIRECT 选项"))
