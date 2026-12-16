@@ -3074,9 +3074,9 @@ def _render_clash_example_yaml(config, provider_ids):
     L.append("# 占位节点：换成自己的，或改用下面的 proxy-providers")
     L.append("proxies:")
     for name in (CFG_SURGE.get("proxy_slots") or
-                 ["Lightsail Singapore HY2", "Lightsail Singapore",
-                  "Oracle San Jose HY2", "Oracle San Jose",
-                  "Google Oregon HY2", "Google Oregon"]):
+                 ["Lightsail Singapore HY2", "Lightsail Singapore Reality", "Lightsail Singapore TCP",
+                  "Oracle San Jose HY2", "Oracle San Jose Reality", "Oracle San Jose TCP",
+                  "Google Oregon HY2", "Google Oregon Reality", "Google Oregon TCP"]):
         L.append(f"  - name: {clash_yaml_scalar(name)}")
         L.append("    type: ss")
         L.append("    server: 127.0.0.1")
@@ -3252,7 +3252,19 @@ def parse_nodes_for_clash():
         seen.add(name)
         nodes.append(node)
 
-    # 1. Surge 的 Proxy.dconf（优先：它是当前实际在用的定义）
+    # 0. .private/nodes.yaml（首选 SSOT：含全协议 VLESS-Reality / HY2 / SS 与统一命名）
+    priv_nodes_yaml = BASE_DIR / ".private" / "nodes.yaml"
+    if priv_nodes_yaml.exists():
+        try:
+            for p in (_load_yaml(priv_nodes_yaml).get("proxies") or []):
+                if isinstance(p, dict) and p.get("name") and p.get("type"):
+                    add(dict(p))
+            if nodes:
+                return nodes
+        except Exception:
+            pass
+
+    # 1. 兜底：Surge 的 Proxy.dconf（仅在 .private/nodes.yaml 不存在时读取）
     surge_proxy = Path.home() / "Library" / "Application Support" / "Surge" / "Profiles" / "Proxy.dconf"
     if surge_proxy.exists():
         for line in read_text(surge_proxy).splitlines():
@@ -3288,16 +3300,6 @@ def parse_nodes_for_clash():
                     node["skip-cert-verify"] = True
                 add(node)
 
-    # 1.5. 若本机 Surge Proxy.dconf 不可访问（例如沙箱环境），兜底读取已有的 .private/nodes.yaml（保留 HY2 等全协议节点）
-    if not surge_proxy.exists():
-        priv_nodes_yaml = BASE_DIR / ".private" / "nodes.yaml"
-        if priv_nodes_yaml.exists():
-            try:
-                for p in (_load_yaml(priv_nodes_yaml).get("proxies") or []):
-                    if isinstance(p, dict) and p.get("name") and p.get("type"):
-                        add(dict(p))
-            except Exception:
-                pass
 
     # 2. QX 的 [server_local]（仓库内，CI 里也能用；同名节点让位给 Surge 的定义）
     src = BASE_DIR / "user_qx_input.txt"
@@ -3659,8 +3661,8 @@ def build_private_node_subs():
         lines.extend(_format_clash_proxy_lines(n))
     (PRIVATE_DIR / "nodes.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # 2) 全协议通用分享链接（base64 包裹，HY2 排在 SS 之前），QX / Shadowrocket / Surge / v2rayN 通用
-    ordered_nodes = sorted(nodes, key=lambda n: 0 if n.get("type") == "hysteria2" else 1)
+    # 2) 全协议通用分享链接（base64 包裹，Reality / HY2 排在 SS 之前），QX / Shadowrocket / Surge / v2rayN 通用
+    ordered_nodes = sorted(nodes, key=lambda n: {"vless": 0, "hysteria2": 1, "ss": 2}.get(n.get("type"), 3))
     uris = [u for u in (_node_to_uri(n) for n in ordered_nodes) if u]
     blob = base64.b64encode("\n".join(uris).encode()).decode()
     (PRIVATE_DIR / "nodes.txt").write_text(blob + "\n", encoding="utf-8")

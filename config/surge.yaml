@@ -82,11 +82,11 @@ general:
 # 脱敏模板里的节点槽位。本机有 config/local.surge.yaml 时不会用到（走 #!include）。
 proxy_slots:
   - Lightsail Singapore HY2
-  - Lightsail Singapore
+  - Lightsail Singapore TCP
   - Oracle San Jose HY2
-  - Oracle San Jose
+  - Oracle San Jose TCP
   - Google Oregon HY2
-  - Google Oregon
+  - Google Oregon TCP
 
 # 远程规则集的自动更新间隔（秒）
 ruleset_update_interval: 86400
