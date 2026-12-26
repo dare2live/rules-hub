@@ -69,8 +69,7 @@ python3 scripts/publish_private.py --rotate  # 口令泄露
   改它不用动手机 —— 曾经的「direct 也内联」是 2026-11 WorkBuddy 分流故障的根因。
 - Mac 的 Surge 产物**故意不带** `#!MANAGED-CONFIG`（因为有 `config/local.surge.yaml`
   时它就是拿来直接用的成品，不能再被线上版本冲掉），所以必须跑 `update_surge.sh`。
-- 重写目前**只有 QX 一端有产物**（`dist/qx/rewrites/`）。Surge / 小火箭 / Clash
-  侧不输出重写，排查重写类问题不需要看它们。
+- 重写目前主输出在 QX 端（`dist/qx/rewrites/`），另在 Clash 端通过 `build_projectclash_bodian_module` 独立产出波点音乐原生模块（见下文「Clash 原生模块 · 波点音乐」）；Surge / 小火箭侧不输出重写。
 - 小火箭端只输出 `.list` 规则集，没有主配置——主配置是用户自己的，
   规则集 URL 引用了就会自动更新。
 
@@ -480,6 +479,17 @@ python3 scripts/publish_private.py --rotate  # 口令泄露
 - **同名订阅留着「已停用」条目没意义**。用户视角就是列表里多一条默认不选中的死条目。
   确认弃用就**连条目一起删**（在原地留一段 YAML 注释说明为什么删），
   别只设 `enabled: false` —— 那只是把垃圾藏起来。
+
+### Clash 原生模块（iOS · 波点音乐最终定案，2026-12-09 迁移）
+
+1. **真机唯一验证成功的组合**：只装「波点音乐」一个主模块（`module.conf`）→ VIP 歌完整播放、VIP 徽章稳定（约 3 秒）、无开屏广告。拆分轻量模块 `module-vip/ads/weibo.conf`、极速版 `module-bodian-lite.conf`、纯观察排障模块 `module-bodian-debug.conf` 仅作备选或排障用（私有 Worker 分发，token 见 `.private/token`）。
+2. **一个模块只放一条脚本**：同一 `[Script]` 段放两条脚本会让前一条失效（表现为 VIP 掉了、App 启动反而变快 = 大脚本没跑）。
+3. **不要自研脚本替代 176KB 混淆大脚本**：只覆盖部分会员字段会导致徽章灰绿闪烁；把 `checkRight status` 一律改成 `1` 会让 App 走免费分支、`audioUrl` 返回 `20018`。宁可接受约 3 秒执行成本，保留正确性优先。
+4. **大脚本 `pattern` 必须不含 `audioUrl`**：否则换链逻辑会塞进 11 秒试听/「酷我音乐为您提供播放」语音广告源（该语音广告来源 `tmeadcomm.y.qq.com`，用原生 `[Map Local]` 返回空白 200 拦截）。另外 Clash 的 `http-response` 脚本没有 `$request.body`，换链只能从响应体取 `rid`。
+5. **不要再给开屏加改写**：`/api/service/v2/openscreen/index` 与 `/api/popup/scene/fallback` 实测服务端已返回 `data:{}`；`gdt.qq.com` / `bodianimgcdn` / `us.l.qq.com` 与开屏无关，乱加改写容易把正常状态改坏。
+6. **MITM 与超时收窄**：`base_hosts` 只保留实际被脚本匹配的域名 + 必要直连目标，`timeout` 用 `10`（避免 30s 挂起和无谓解密音频/图片 CDN）。
+7. **部署两个硬要点**：GitHub Pages 由 Actions 从 `main` 构建（`build_type=workflow`，不是 `gh-pages` 分支），脚本上线须走 `config.yaml` 的 `mirror_only` + `local_file`；改 `worker/src/index.js` 必须执行 `cd worker && wrangler deploy`，否则 KV 有数据但路由 404。
+8. **排障遥测**：`/<token>/dbg/<name>` + `/dbg-log` 保留，广域采集按「路径末段+哈希」分桶，避免 700ms 去重窗口吞记录。
 
 ## 排障顺序
 

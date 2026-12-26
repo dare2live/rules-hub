@@ -711,7 +711,7 @@ def build_surge(config, rule_data):
             for builtin in ("Proxy", "DIRECT"):
                 if builtin != p_name and builtin not in members:
                     members.append(builtin)
-            default_sel = p.get("default_select")
+            default_sel = p.get("surge_default") or p.get("default_select")
             if default_sel and default_sel != p_name and default_sel in members:
                 members.remove(default_sel)
                 members.insert(0, default_sel)
@@ -2751,7 +2751,7 @@ def _build_shadowrocket_conf(config, rule_data, personal=False):
             if builtin != sr_name and builtin not in positional:
                 positional.append(builtin)
 
-        default_select = p.get("default_select")
+        default_select = p.get("shadowrocket_default") or p.get("default_select")
         ds_mapped = _sr_policy_name(default_select) if default_select else None
         policy_select_param = None
         if ds_mapped and ds_mapped != sr_name and ds_mapped in positional:
@@ -2916,7 +2916,7 @@ def clash_yaml_scalar(text):
     return "'" + str(text).replace("'", "''") + "'"
 
 
-def _clash_core_header_lines():
+def _clash_core_header_lines(extra_tun_excludes=None):
     """Return shared top-level, DNS, TUN, and Sniffer YAML lines for Clash (macOS 1.0.16+)."""
     lines = []
     lines.append("mixed-port: 7890")
@@ -3018,6 +3018,8 @@ def _clash_core_header_lines():
         "172.16.0.0/12",
         "192.168.0.0/16",
     ):
+        lines.append(f"    - {cidr}")
+    for cidr in (extra_tun_excludes or ()):
         lines.append(f"    - {cidr}")
     lines.append("")
 
@@ -3121,7 +3123,12 @@ def _render_clash_example_yaml(config, provider_ids):
         for m in p.get("proxies", []):
             if m not in seen_m:
                 seen_m.append(m)
-                L.append(f"      - {clash_yaml_scalar(m)}")
+        clash_default = p.get("clash_default") or p.get("default_select")
+        if clash_default and clash_default != p["name"] and clash_default in seen_m:
+            seen_m.remove(clash_default)
+            seen_m.insert(0, clash_default)
+        for m in seen_m:
+            L.append(f"      - {clash_yaml_scalar(m)}")
         # 兜底：节点全挂时至少还能上网。已有就不重复加。
         if "DIRECT" not in seen_m:
             L.append("      - DIRECT")
@@ -3151,13 +3158,17 @@ def _render_clash_example_yaml(config, provider_ids):
     L.append("  # 真实 IP 由个人配置生成时填入，公开示例里用 TEST-NET-3 占位。")
     L.append("  - IP-CIDR,203.0.113.10/32,DIRECT,no-resolve")
     L.append("  - DOMAIN,cctv.lifehackers.cc,DIRECT")
-    # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
-    # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
+    # 对需要 MitM 重写的域名及 Gemini/GoogleAI 阻断 QUIC（UDP 443）：
+    # 强制回落 TCP HTTP/2，使 keep-alive-idle 生效并避免代理链路上 UDP-over-TCP 静默断流；
+    # 不再全局一刀切拦截 UDP 443，保留国内直连与其他海外站点的 HTTP/3 QUIC 性能。
     for quic_suffix in (
         "kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com",
         "googlevideo.com", "youtubei.googleapis.com", "youtube.com",
+        "gemini.google.com", "gemini.google", "googleapis.com",
     ):
         L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
+    for quic_proc in ("Gemini", "GeminiAppLauncher"):
+        L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(PROCESS-NAME,{quic_proc})),REJECT")
 
     L.append("  # ===== 2. 进程级（macOS 专享，域名规则漏了也能兜住）=====")
     for r in config["rule_sources"]:
@@ -3399,7 +3410,8 @@ def generate_personal_clash_config(config, rule_data):
     L.append(f"# 规则远程托管: {base_url}/clash/rules/  （每日自动更新，无需重导）")
     L.append("# 节点改了才需要重新生成；规则变了客户端会自己拉。")
     L.append("")
-    L.extend(_clash_core_header_lines())
+    seen_servers = list(dict.fromkeys(n["server"] for n in nodes if n.get("server")))
+    L.extend(_clash_core_header_lines(extra_tun_excludes=[f"{ip}/32" for ip in seen_servers]))
     L.append("proxies:")
     for n in nodes:
         L.extend(_format_clash_proxy_lines(n))
@@ -3469,6 +3481,10 @@ def generate_personal_clash_config(config, rule_data):
                 out.append(m)
         if "DIRECT" not in out:
             out.append("DIRECT")        # 节点全挂时至少还能上网
+        clash_default = p.get("clash_default") or p.get("default_select")
+        if clash_default and clash_default != self_name and clash_default in out:
+            out.remove(clash_default)
+            out.insert(0, clash_default)
         return out
 
     L.append("proxy-groups:")
@@ -3545,11 +3561,8 @@ def generate_personal_clash_config(config, rule_data):
     # 自己的节点服务器直连，不绕道代理（管理/SSH 流量）。
     # 之前这里硬编码了某一个 Oracle IP，既违反「公开侧不出现节点 IP」的铁律，
     # 又漏掉了另外两台 VPS。改为从节点清单动态生成，三台一起覆盖，且源码里不再有明文 IP。
-    seen_servers = []
-    for _n in nodes:
-        if _n["server"] not in seen_servers:
-            seen_servers.append(_n["server"])
-            L.append(f"  - IP-CIDR,{_n['server']}/32,DIRECT,no-resolve")
+    for _ip in seen_servers:
+        L.append(f"  - IP-CIDR,{_ip}/32,DIRECT,no-resolve")
     emitted_local_rules = set()
     def _emit_direct_rule(rule_str):
         if rule_str not in emitted_local_rules:
@@ -3563,13 +3576,17 @@ def generate_personal_clash_config(config, rule_data):
         lr_s = str(lr).strip()
         if lr_s.startswith(("DOMAIN,", "DOMAIN-SUFFIX,")):
             _emit_direct_rule(lr_s)
-    # 仅对需要 MitM 重写的域名阻断 QUIC（UDP 443），强制回落 HTTP/2 走 TCP 重写引擎；
-    # 不再全局一刀切拦截 UDP 443，保留国内直连与海外代理站点的 HTTP/3 QUIC 性能。
+    # 对需要 MitM 重写的域名及 Gemini/GoogleAI 阻断 QUIC（UDP 443）：
+    # 强制回落 TCP HTTP/2，使 keep-alive-idle 生效并避免代理链路上 UDP-over-TCP 静默断流；
+    # 不再全局一刀切拦截 UDP 443，保留国内直连与其他海外站点的 HTTP/3 QUIC 性能。
     for quic_suffix in (
         "kuwo.cn", "kuwo.com", "l.qq.com", "gdt.qq.com", "ad.tencentmusic.com",
         "googlevideo.com", "youtubei.googleapis.com", "youtube.com",
+        "gemini.google.com", "gemini.google", "googleapis.com",
     ):
         L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,{quic_suffix})),REJECT")
+    for quic_proc in ("Gemini", "GeminiAppLauncher"):
+        L.append(f"  - AND,((NETWORK,UDP),(DST-PORT,443),(PROCESS-NAME,{quic_proc})),REJECT")
     # 与 Surge 侧一致：process_platforms 声明「这条进程规则只在哪些端有效」。
     # macOS 上 WorkBuddy 两个客户端的可执行文件都叫 Electron，Clash 的 PROCESS-NAME
     # 同样匹配不到，写出来只是死规则 —— 这类必须按端过滤。
@@ -3661,9 +3678,8 @@ def build_private_node_subs():
         lines.extend(_format_clash_proxy_lines(n))
     (PRIVATE_DIR / "nodes.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # 2) 全协议通用分享链接（base64 包裹，Reality / HY2 排在 SS 之前），QX / Shadowrocket / Surge / v2rayN 通用
-    ordered_nodes = sorted(nodes, key=lambda n: {"vless": 0, "hysteria2": 1, "ss": 2}.get(n.get("type"), 3))
-    uris = [u for u in (_node_to_uri(n) for n in ordered_nodes) if u]
+    # 2) 全协议通用分享链接（base64 包裹，与 nodes.yaml / Clash 保持一致按 VPS 分组排序），QX / Shadowrocket / Surge / v2rayN 通用
+    uris = [u for u in (_node_to_uri(n) for n in nodes) if u]
     blob = base64.b64encode("\n".join(uris).encode()).decode()
     (PRIVATE_DIR / "nodes.txt").write_text(blob + "\n", encoding="utf-8")
 

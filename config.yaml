@@ -26,27 +26,27 @@ policies:
     type: "direct"
     desc: "国内直连（微信、企业微信、钉钉、国内银行、内网）"
 
-  # 2026-11-07 用户定稿规则：
-  #   · 每个 select 组都保留 Proxy、DIRECT、三个 VPS 节点（Lightsail Singapore / Oracle San Jose / Google Oregon）作为选项；
-  #   · 默认值全部显式配置（qx_default 驱动 QX，default_select 驱动 Surge/Clash）；
-  #   · Claude、WorkBuddy AI 固定新加坡；GoogleAI/OpenAI 美区优先；Proxy/Media 新加坡优先。
+  # 2026-12-25 用户定稿规则：
+  #   · 不再使用自动测速备用组（已删除 🇸🇬 新加坡自动备用 / 🇺🇸 美国自动优选）；
+  #   · 每个 select 组保留三个 VPS 全部协议节点、Proxy 与 DIRECT；
+  #   · 分客户端默认：Clash/小火箭默认 Reality(443)（default_select），Surge 默认 HY2（surge_default），QX 默认 TCP（qx_default）；
+  #   · Claude、WorkBuddy AI、Proxy 默认新加坡；GoogleAI/OpenAI 默认美区 GCP；Media 默认 Oracle 圣何塞。
 
   - name: "Claude"
     type: "select"
     desc: "Claude 专属通道（固定新加坡）"
     qx_default: "Lightsail Singapore TCP"
-    default_select: "🇸🇬 新加坡自动备用"
+    default_select: "Lightsail Singapore Reality"
+    surge_default: "Lightsail Singapore HY2"
     proxies:
-      - "🇸🇬 新加坡自动备用"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "🇺🇸 美国自动优选"
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "Proxy"
       - "DIRECT"
@@ -55,16 +55,15 @@ policies:
     type: "select"
     desc: "Gemini / Antigravity 专属通道（美区优选，杜绝香港）"
     qx_default: "Google Oregon TCP"
-    default_select: "🇺🇸 美国自动优选"
+    default_select: "Google Oregon Reality"
+    surge_default: "Google Oregon HY2"
     proxies:
-      - "🇺🇸 美国自动优选"
       - "Google Oregon Reality"
       - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "Oracle San Jose Reality"
       - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "🇸🇬 新加坡自动备用"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -75,16 +74,15 @@ policies:
     type: "select"
     desc: "ChatGPT / Codex 专属通道（锁定美区，OpenAI 对新加坡出口风控更严）"
     qx_default: "Google Oregon TCP"
-    default_select: "🇺🇸 美国自动优选"
+    default_select: "Google Oregon Reality"
+    surge_default: "Google Oregon HY2"
     proxies:
-      - "🇺🇸 美国自动优选"
       - "Google Oregon Reality"
       - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "Oracle San Jose Reality"
       - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "🇸🇬 新加坡自动备用"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -96,79 +94,73 @@ policies:
     desc: "WorkBuddy 国内版（workbuddy.cn / codebuddy.cn / copilot.tencent.com），默认直连"
     qx_default: "DIRECT"
     default_select: "DIRECT"
+    surge_default: "DIRECT"
     proxies:
       - "DIRECT"
-      - "🇸🇬 新加坡自动备用"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "🇺🇸 美国自动优选"
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "Proxy"
 
   - name: "WorkBuddy AI"
     type: "select"
     desc: "WorkBuddy AI 海外版（.ai / .cc / .link），固定新加坡"
-    # 2026-11-07 用户定稿：改固定新加坡（此前 11-03 结论是 EdgeOne 就近调度直连最快，
-    # 保留注释：如 EdgeOne 调度异常可在组内手切 DIRECT 验证，无需重新导入）。
     qx_default: "Lightsail Singapore TCP"
-    default_select: "🇸🇬 新加坡自动备用"
+    default_select: "Lightsail Singapore Reality"
+    surge_default: "Lightsail Singapore HY2"
     proxies:
-      - "🇸🇬 新加坡自动备用"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "🇺🇸 美国自动优选"
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "Proxy"
       - "DIRECT"
 
   - name: "Proxy"
     type: "select"
-    desc: "全球通用外网加速（X、GitHub、Google 搜索），新加坡 HY2/Reality 优先、美区全协议自动兜底"
+    desc: "全球通用外网加速（X、GitHub、Google 搜索），新加坡 443 Reality 优先"
     qx_default: "proxy"
-    default_select: "🇸🇬 新加坡自动备用"
+    default_select: "Lightsail Singapore Reality"
+    surge_default: "Lightsail Singapore HY2"
     proxies:
-      - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 美国自动优选"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "DIRECT"
 
   - name: "Media"
     type: "select"
-    desc: "国际流媒体（YouTube、Netflix、Spotify），走免费 10TB Oracle 圣何塞（HY2/Reality 优先）保 GCP 200G 额度"
+    desc: "国际流媒体（YouTube、Netflix、Spotify），走免费 10TB Oracle 圣何塞保 GCP 200G 额度"
     qx_default: "Oracle San Jose TCP"
-    default_select: "Oracle San Jose HY2"
+    default_select: "Oracle San Jose Reality"
+    surge_default: "Oracle San Jose HY2"
     proxies:
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
-      - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 美国自动优选"
       - "Proxy"
       - "DIRECT"
 
@@ -177,18 +169,17 @@ policies:
     desc: "BBC / BBC iPlayer 专属通道（支持自建节点与外部英国节点切换）"
     qx_default: "proxy"
     default_select: "Proxy"
+    surge_default: "Proxy"
     proxies:
       - "Proxy"
-      - "🇸🇬 新加坡自动备用"
-      - "🇺🇸 美国自动优选"
-      - "Lightsail Singapore HY2"
       - "Lightsail Singapore Reality"
+      - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
-      - "Oracle San Jose HY2"
       - "Oracle San Jose Reality"
+      - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
-      - "Google Oregon HY2"
       - "Google Oregon Reality"
+      - "Google Oregon HY2"
       - "Google Oregon TCP"
       - "DIRECT"
 
@@ -196,30 +187,8 @@ policies:
     type: "reject"
     desc: "广告与隐私追踪拦截"
 
-# 2. 自动化容灾与健康检查节点池
-fallback_groups:
-  - name: "🇸🇬 新加坡自动备用"
-    type: "fallback"
-    test_url: "http://cp.cloudflare.com/generate_204"
-    interval: 45
-    tolerance: 50
-    proxies:
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore TCP"
-
-  - name: "🇺🇸 美国自动优选"
-    type: "url-test"
-    test_url: "http://cp.cloudflare.com/generate_204"
-    interval: 300
-    tolerance: 50
-    proxies:
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
+# 2. 自动化容灾与健康检查节点池（2026-12-25 已清空，移动端与桌面客户端直选节点，仅 Mac mini sing-box 保留自动组）
+fallback_groups: []
 
 # 3. 规则分类与策略映射（本地定制 + 开源知名上游自动融合）
 rule_sources:

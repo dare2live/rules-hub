@@ -99,6 +99,10 @@ def read_domain():
 
 
 def load_token(rotate=False):
+    if not rotate:
+        env_token = os.environ.get("RULES_SECRET_TOKEN", "").strip()
+        if env_token:
+            return env_token
     if not PRIVATE_DIR.is_dir():
         PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
     if TOKEN_FILE.exists() and not rotate:
