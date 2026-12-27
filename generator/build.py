@@ -17,10 +17,19 @@ import json
 import time
 import base64
 import hashlib
+import ipaddress
 import yaml
 import urllib.request
 import urllib.error
 from pathlib import Path
+
+
+def _is_ip_address(val):
+    try:
+        ipaddress.ip_address(str(val).strip())
+        return True
+    except ValueError:
+        return False
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BASE_DIR / "config.yaml"
@@ -2795,7 +2804,13 @@ def _build_shadowrocket_conf(config, rule_data, personal=False):
 
         nodes = parse_nodes_for_clash()
         for _n in nodes:
-            _emit_local(f"IP-CIDR,{_n['server']}/32,DIRECT,no-resolve")
+            _srv = str(_n.get("server", "")).strip()
+            if not _srv:
+                continue
+            if _is_ip_address(_srv):
+                _emit_local(f"IP-CIDR,{_srv}/32,DIRECT,no-resolve")
+            else:
+                _emit_local(f"DOMAIN,{_srv},DIRECT")
 
         priv_path = BASE_DIR / ".private" / "clash_providers.yaml"
         priv_clash = _load_yaml(priv_path) if priv_path.exists() else {}
@@ -3410,8 +3425,10 @@ def generate_personal_clash_config(config, rule_data):
     L.append(f"# 规则远程托管: {base_url}/clash/rules/  （每日自动更新，无需重导）")
     L.append("# 节点改了才需要重新生成；规则变了客户端会自己拉。")
     L.append("")
-    seen_servers = list(dict.fromkeys(n["server"] for n in nodes if n.get("server")))
-    L.extend(_clash_core_header_lines(extra_tun_excludes=[f"{ip}/32" for ip in seen_servers]))
+    seen_servers = list(dict.fromkeys(str(n["server"]).strip() for n in nodes if n.get("server")))
+    seen_ips = [s for s in seen_servers if _is_ip_address(s)]
+    seen_domains = [s for s in seen_servers if not _is_ip_address(s)]
+    L.extend(_clash_core_header_lines(extra_tun_excludes=[f"{ip}/32" for ip in seen_ips]))
     L.append("proxies:")
     for n in nodes:
         L.extend(_format_clash_proxy_lines(n))
@@ -3561,13 +3578,15 @@ def generate_personal_clash_config(config, rule_data):
     # 自己的节点服务器直连，不绕道代理（管理/SSH 流量）。
     # 之前这里硬编码了某一个 Oracle IP，既违反「公开侧不出现节点 IP」的铁律，
     # 又漏掉了另外两台 VPS。改为从节点清单动态生成，三台一起覆盖，且源码里不再有明文 IP。
-    for _ip in seen_servers:
+    for _ip in seen_ips:
         L.append(f"  - IP-CIDR,{_ip}/32,DIRECT,no-resolve")
     emitted_local_rules = set()
     def _emit_direct_rule(rule_str):
         if rule_str not in emitted_local_rules:
             emitted_local_rules.add(rule_str)
             L.append(f"  - {rule_str}")
+    for _dom in seen_domains:
+        _emit_direct_rule(f"DOMAIN,{_dom},DIRECT")
     for d in direct_domains:
         if d:
             _emit_direct_rule(f"DOMAIN,{d},DIRECT")

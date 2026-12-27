@@ -39,6 +39,9 @@ policies:
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
     proxies:
+      - "Home -> Singapore"
+      - "Home -> San Jose"
+      - "Home -> Oregon"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -58,6 +61,9 @@ policies:
     default_select: "Google Oregon Reality"
     surge_default: "Google Oregon HY2"
     proxies:
+      - "Home -> San Jose"
+      - "Home -> Oregon"
+      - "Home -> Singapore"
       - "Google Oregon Reality"
       - "Google Oregon HY2"
       - "Google Oregon TCP"
@@ -77,6 +83,9 @@ policies:
     default_select: "Google Oregon Reality"
     surge_default: "Google Oregon HY2"
     proxies:
+      - "Home -> San Jose"
+      - "Home -> Oregon"
+      - "Home -> Singapore"
       - "Google Oregon Reality"
       - "Google Oregon HY2"
       - "Google Oregon TCP"
@@ -97,6 +106,9 @@ policies:
     surge_default: "DIRECT"
     proxies:
       - "DIRECT"
+      - "Home -> Singapore"
+      - "Home -> San Jose"
+      - "Home -> Oregon"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -115,6 +127,9 @@ policies:
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
     proxies:
+      - "Home -> Singapore"
+      - "Home -> San Jose"
+      - "Home -> Oregon"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -134,6 +149,9 @@ policies:
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
     proxies:
+      - "Home -> Singapore"
+      - "Home -> San Jose"
+      - "Home -> Oregon"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
@@ -152,6 +170,9 @@ policies:
     default_select: "Oracle San Jose Reality"
     surge_default: "Oracle San Jose HY2"
     proxies:
+      - "Home -> San Jose"
+      - "Home -> Singapore"
+      - "Home -> Oregon"
       - "Oracle San Jose Reality"
       - "Oracle San Jose HY2"
       - "Oracle San Jose TCP"
@@ -172,6 +193,9 @@ policies:
     surge_default: "Proxy"
     proxies:
       - "Proxy"
+      - "Home -> Singapore"
+      - "Home -> San Jose"
+      - "Home -> Oregon"
       - "Lightsail Singapore Reality"
       - "Lightsail Singapore HY2"
       - "Lightsail Singapore TCP"
