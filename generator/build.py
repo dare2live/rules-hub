@@ -955,11 +955,15 @@ def build_qx_dns_lines():
     if QX_DOMESTIC_DOH:
         lines.append("# 国内加密 DoH（并发查询，上方 server 作为 bootstrap 解析 DoH 域名；境外域名交节点远端解析）")
         lines.append(f"doh-server={', '.join(QX_DOMESTIC_DOH)}")
+        lines.append("# 家里 DDNS 入口走系统 DNS：连家里 Wi-Fi 时由路由器 dnsmasq 秒解内网 192.168.50.152，蜂窝下走运营商解析公网 IP")
+        lines.append("server=/cctv.lifehackers.cc/system")
         return lines
     lines.extend([
         "# 境外域名不在这里解析：交给代理服务器远端解析，本地不查，天然无泄露",
         "# .cn 由 CNNIC 管理，不存在污染问题，整段走国内",
         f"server=/*.cn/{QX_DOMESTIC_DNS}",
+        "# 家里 DDNS 入口走系统 DNS：连家里 Wi-Fi 时由路由器 dnsmasq 秒解内网 192.168.50.152，蜂窝下走运营商解析公网 IP",
+        "server=/cctv.lifehackers.cc/system",
     ])
     suffix, exact = [], []
     for rel in ("rules/unbreak.txt", "rules/direct.txt"):
@@ -988,7 +992,7 @@ def build_qx_dns_lines():
             uniq_suffix.append(d)
     seen, uniq_exact = set(), []
     for d in exact:
-        if d not in seen and "." in d:
+        if d not in seen and "." in d and d != "cctv.lifehackers.cc":
             seen.add(d)
             uniq_exact.append(d)
 
