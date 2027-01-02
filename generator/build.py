@@ -2948,6 +2948,7 @@ def _clash_core_header_lines(extra_tun_excludes=None):
     lines.append("tcp-concurrent: true")
     lines.append("find-process-mode: strict")
     # 手机热点 CGNAT 空闲回收激进，15s TCP 保活可避免切网或短暂停顿后长连接僵死
+    lines.append("disable-keep-alive: false")
     lines.append("keep-alive-idle: 15")
     lines.append("keep-alive-interval: 15")
     # 无 GEOSITE 规则，使用轻量 geoip.metadb + memconservative 降低 8 GB 内存占用
@@ -3020,9 +3021,13 @@ def _clash_core_header_lines(extra_tun_excludes=None):
     lines.append("  nameserver:")
     lines.append("    - https://dns.alidns.com/dns-query")
     lines.append("    - https://doh.pub/dns-query")
+    lines.append("  nameserver-policy:")
+    lines.append("    'cctv.lifehackers.cc': 'system'")
     lines.append("  proxy-server-nameserver:")
     lines.append("    - https://dns.alidns.com/dns-query")
     lines.append("    - https://doh.pub/dns-query")
+    lines.append("  proxy-server-nameserver-policy:")
+    lines.append("    'cctv.lifehackers.cc': 'system'")
     lines.append("")
 
     # Clash Apple 1.0.16+ 由客户端统一管理协议栈与 dns-hijack，只需保留 BBR 与私网路由排除
@@ -3397,6 +3402,8 @@ def _format_clash_proxy_lines(n):
                 lines.append(f"      public-key: {clash_yaml_scalar(ro['public-key'])}")
             if ro.get("short-id"):
                 lines.append(f"      short-id: {clash_yaml_scalar(ro['short-id'])}")
+        lines.append("    smux:")
+        lines.append("      enabled: false")
     if n.get("sni"):
         lines.append(f"    sni: {n['sni']}")
     if n.get("skip-cert-verify"):

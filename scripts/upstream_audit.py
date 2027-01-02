@@ -630,7 +630,7 @@ def main():
     (HISTORY_DIR / f"{stamp}.json").write_text(
         json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    report_path = DOCS_DIR / f"UPSTREAM_AUDIT_{stamp}.md"
+    report_path = DOCS_DIR / "LATEST_AUDIT.md"
     report_path.write_text(report, encoding="utf-8")
     if not args.quiet:
         print(f"报告：{report_path.relative_to(BASE_DIR)}")

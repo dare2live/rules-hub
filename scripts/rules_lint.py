@@ -382,8 +382,7 @@ def main():
     if not args.no_write:
         if not DOCS_DIR.exists():
             DOCS_DIR.mkdir()
-        stamp = datetime.now(CN_TZ).date().isoformat()
-        out = DOCS_DIR / f"RULES_LINT_{stamp}.md"
+        out = DOCS_DIR / "LATEST_LINT.md"
         out.write_text(report, encoding="utf-8")
         print(f"\n报告已写入 {out.relative_to(BASE_DIR)}")
     if args.strict and (conflicts or dups or reject_leaks or mitm_violations or qx_rewrite_violations or redline_violations):

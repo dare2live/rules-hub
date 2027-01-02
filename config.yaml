@@ -20,7 +20,69 @@ router:
   # 是否同步 cdn.txt（国内 CDN 域名，约 11 万条）。已卸载至 Mac mini AdGuard Home，置为 false
   update_cdn: false
 
-# 1. 核心业务策略组定义（全端统一收敛至固定几个黄金策略组）
+# 1. 公共节点锚点（消除 8 个策略组重复粘贴节点列表；各客户端默认首选项由 default_select / qx_default / surge_default 自动置顶）
+x-node-sets:
+  sg_first: &nodes_sg
+    - "Home -> Singapore"
+    - "Home -> San Jose"
+    - "Home -> Oregon"
+    - "Lightsail Singapore Reality"
+    - "Lightsail Singapore HY2"
+    - "Lightsail Singapore TCP"
+    - "Oracle San Jose Reality"
+    - "Oracle San Jose HY2"
+    - "Oracle San Jose TCP"
+    - "Google Oregon Reality"
+    - "Google Oregon HY2"
+    - "Google Oregon TCP"
+    - "Proxy"
+    - "DIRECT"
+  us_first: &nodes_us
+    - "Home -> San Jose"
+    - "Home -> Oregon"
+    - "Home -> Singapore"
+    - "Google Oregon Reality"
+    - "Google Oregon HY2"
+    - "Google Oregon TCP"
+    - "Oracle San Jose Reality"
+    - "Oracle San Jose HY2"
+    - "Oracle San Jose TCP"
+    - "Lightsail Singapore Reality"
+    - "Lightsail Singapore HY2"
+    - "Lightsail Singapore TCP"
+    - "Proxy"
+    - "DIRECT"
+  media_first: &nodes_media
+    - "Home -> San Jose"
+    - "Home -> Singapore"
+    - "Home -> Oregon"
+    - "Oracle San Jose Reality"
+    - "Oracle San Jose HY2"
+    - "Oracle San Jose TCP"
+    - "Lightsail Singapore Reality"
+    - "Lightsail Singapore HY2"
+    - "Lightsail Singapore TCP"
+    - "Google Oregon Reality"
+    - "Google Oregon HY2"
+    - "Google Oregon TCP"
+    - "Proxy"
+    - "DIRECT"
+  proxy_root: &nodes_proxy
+    - "Home -> Singapore"
+    - "Home -> San Jose"
+    - "Home -> Oregon"
+    - "Lightsail Singapore Reality"
+    - "Lightsail Singapore HY2"
+    - "Lightsail Singapore TCP"
+    - "Oracle San Jose Reality"
+    - "Oracle San Jose HY2"
+    - "Oracle San Jose TCP"
+    - "Google Oregon Reality"
+    - "Google Oregon HY2"
+    - "Google Oregon TCP"
+    - "DIRECT"
+
+# 2. 核心业务策略组定义（全端统一收敛至固定几个黄金策略组）
 policies:
   - name: "DIRECT"
     type: "direct"
@@ -38,21 +100,7 @@ policies:
     qx_default: "Lightsail Singapore TCP"
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
-    proxies:
-      - "Home -> Singapore"
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Proxy"
-      - "DIRECT"
+    proxies: *nodes_sg
 
   - name: "GoogleAI"
     type: "select"
@@ -60,21 +108,7 @@ policies:
     qx_default: "Google Oregon TCP"
     default_select: "Google Oregon Reality"
     surge_default: "Google Oregon HY2"
-    proxies:
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Home -> Singapore"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Proxy"
-      - "DIRECT"
+    proxies: *nodes_us
 
   - name: "OpenAI"
     type: "select"
@@ -82,21 +116,7 @@ policies:
     qx_default: "Google Oregon TCP"
     default_select: "Google Oregon Reality"
     surge_default: "Google Oregon HY2"
-    proxies:
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Home -> Singapore"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Proxy"
-      - "DIRECT"
+    proxies: *nodes_us
 
   - name: "WorkBuddy"
     type: "select"
@@ -104,21 +124,7 @@ policies:
     qx_default: "DIRECT"
     default_select: "DIRECT"
     surge_default: "DIRECT"
-    proxies:
-      - "DIRECT"
-      - "Home -> Singapore"
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Proxy"
+    proxies: *nodes_sg
 
   - name: "WorkBuddy AI"
     type: "select"
@@ -126,21 +132,7 @@ policies:
     qx_default: "Lightsail Singapore TCP"
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
-    proxies:
-      - "Home -> Singapore"
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Proxy"
-      - "DIRECT"
+    proxies: *nodes_sg
 
   - name: "Proxy"
     type: "select"
@@ -148,20 +140,7 @@ policies:
     qx_default: "proxy"
     default_select: "Lightsail Singapore Reality"
     surge_default: "Lightsail Singapore HY2"
-    proxies:
-      - "Home -> Singapore"
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "DIRECT"
+    proxies: *nodes_proxy
 
   - name: "Media"
     type: "select"
@@ -169,21 +148,7 @@ policies:
     qx_default: "Oracle San Jose TCP"
     default_select: "Oracle San Jose Reality"
     surge_default: "Oracle San Jose HY2"
-    proxies:
-      - "Home -> San Jose"
-      - "Home -> Singapore"
-      - "Home -> Oregon"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "Proxy"
-      - "DIRECT"
+    proxies: *nodes_media
 
   - name: "BBC"
     type: "select"
@@ -191,28 +156,11 @@ policies:
     qx_default: "proxy"
     default_select: "Proxy"
     surge_default: "Proxy"
-    proxies:
-      - "Proxy"
-      - "Home -> Singapore"
-      - "Home -> San Jose"
-      - "Home -> Oregon"
-      - "Lightsail Singapore Reality"
-      - "Lightsail Singapore HY2"
-      - "Lightsail Singapore TCP"
-      - "Oracle San Jose Reality"
-      - "Oracle San Jose HY2"
-      - "Oracle San Jose TCP"
-      - "Google Oregon Reality"
-      - "Google Oregon HY2"
-      - "Google Oregon TCP"
-      - "DIRECT"
+    proxies: *nodes_sg
 
   - name: "REJECT"
     type: "reject"
     desc: "广告与隐私追踪拦截"
-
-# 2. 自动化容灾与健康检查节点池（2026-12-25 已清空，移动端与桌面客户端直选节点，仅 Mac mini sing-box 保留自动组）
-fallback_groups: []
 
 # 3. 规则分类与策略映射（本地定制 + 开源知名上游自动融合）
 rule_sources:
